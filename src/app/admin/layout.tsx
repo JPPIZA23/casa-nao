@@ -1,8 +1,14 @@
+import type { Metadata } from "next";
 import { AdminSidebar } from "@/components/layout/AdminSidebar";
 import { AdminMobileMenu } from "@/components/layout/AdminMobileMenu";
 import { signOut } from "@/features/auth/actions";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Panel",
+  robots: { index: false, follow: false },
+};
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (

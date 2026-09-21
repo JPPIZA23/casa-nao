@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -26,6 +26,7 @@ export function ActionPopup({
   onConfirm,
   onClose,
 }: Props) {
+  const titleId = useId();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -46,13 +47,14 @@ export function ActionPopup({
       className="fixed inset-0 z-[120] bg-ink/55 backdrop-blur-[1px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={titleId}
       onClick={onClose}
     >
       <div
         className="w-full max-w-md rounded-2xl border border-line bg-white p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="font-display text-2xl text-ink">{title}</h3>
+        <h3 id={titleId} className="font-display text-2xl text-ink">{title}</h3>
         {description ? <p className="mt-2 text-sm text-ink/75">{description}</p> : null}
 
         <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">

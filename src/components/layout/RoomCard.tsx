@@ -1,107 +1,105 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { usePrefersReducedMotion } from "@/components/media/preferences";
 
-function useReducedMotion() {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(mq.matches);
-    const h = (e: MediaQueryListEvent) => setReduced(e.matches);
-    mq.addEventListener("change", h);
-    return () => mq.removeEventListener("change", h);
-  }, []);
-  return reduced;
-}
-
-export function RoomCard({
-  videoSrc,
-  poster,
-  view,
-  name,
-  detail,
-}: {
-  videoSrc?: string;
-  poster?: string;
+type Props = {
+  image: { src: string; alt: string };
+  video?: { src: string; poster: string; title: string };
   view: string;
   name: string;
   detail: string;
-}) {
+  sizes?: string;
+};
+
+/**
+ * The still is always visible. Video is mounted only on intent: hover on
+ * precise pointers (unless reduced motion) or the explicit play button,
+ * which works for touch and keyboard.
+ */
+export function RoomCard({
+  image,
+  video,
+  view,
+  name,
+  detail,
+  sizes = "(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw",
+}: Props) {
+  const reduced = usePrefersReducedMotion();
   const ref = useRef<HTMLVideoElement>(null);
-  const reduced = useReducedMotion();
-  const autoplay = Boolean(videoSrc && !poster);
+  const [mounted, setMounted] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [showVideo, setShowVideo] = useState(false);
 
   useEffect(() => {
-    if (!autoplay || reduced || !ref.current) return;
     const el = ref.current;
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) void el.play().catch(() => {});
-        else el.pause();
-      },
-      { threshold: 0.3 },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [autoplay, reduced]);
+    if (!el || !mounted) return;
+    if (playing) void el.play().catch(() => setPlaying(false));
+    else el.pause();
+  }, [mounted, playing]);
 
-  if (!videoSrc) {
-    return (
-      <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-sand p-6 flex flex-col justify-end">
-        <p className="tracking-label text-[10px] text-ink/60">
-          {view || "Habitación"}
-        </p>
-        <h3 className="font-display text-2xl mt-2 text-ink">{name}</h3>
-        <p className="text-sm text-ink/70 mt-1">{detail}</p>
-      </div>
-    );
-  }
+  const start = () => {
+    setMounted(true);
+    setPlaying(true);
+  };
+
+  const hoverCapable = () => window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 
   return (
     <div
       className="group relative aspect-[4/5] overflow-hidden rounded-2xl bg-sand"
       onMouseEnter={() => {
-        if (autoplay || reduced) return;
-        ref.current?.play().catch(() => {});
+        if (video && !reduced && hoverCapable()) start();
       }}
       onMouseLeave={() => {
-        if (autoplay) return;
-        ref.current?.pause();
+        if (video && hoverCapable()) setPlaying(false);
       }}
     >
-      {!reduced ? (
+      <Image
+        src={image.src}
+        alt={image.alt}
+        fill
+        sizes={sizes}
+        quality={70}
+        className="object-cover"
+      />
+      {video && mounted ? (
         <video
           ref={ref}
-          src={videoSrc}
-          poster={poster}
+          src={video.src}
+          poster={video.poster}
           muted
           loop
           playsInline
-          preload="metadata"
+          preload="auto"
+          aria-hidden
+          onPlaying={() => setShowVideo(true)}
           className={
-            poster
-              ? "absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.03] opacity-0 group-hover:opacity-100"
-              : "absolute inset-0 w-full h-full object-cover"
+            "absolute inset-0 h-full w-full object-cover transition-opacity duration-500 " +
+            (showVideo && playing ? "opacity-100" : "opacity-0")
           }
         />
       ) : null}
-      {poster ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={poster}
-          alt=""
-          className="absolute inset-0 w-full h-full object-cover transition-opacity duration-500 group-hover:opacity-0"
-        />
-      ) : null}
-      <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/10 to-transparent" />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/10 to-transparent" />
       <div className="absolute bottom-0 left-0 right-0 p-5 text-bg">
-        <p className="tracking-label text-[10px] text-bg/80">
-          {view || "Habitación"}
-        </p>
+        <p className="tracking-label text-[10px] text-bg/80">{view || "Habitación"}</p>
         <h3 className="font-display text-2xl mt-1">{name}</h3>
         <p className="text-sm text-bg/80 mt-1">{detail}</p>
       </div>
+      {video ? (
+        <button
+          type="button"
+          onClick={() => (playing ? setPlaying(false) : start())}
+          aria-pressed={playing}
+          aria-label={`${playing ? "Pausar" : "Reproducir"} video: ${video.title}`}
+          className="absolute top-4 right-4 h-11 w-11 rounded-full border border-bg/50 bg-ink/35 text-bg backdrop-blur-sm flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-bg"
+        >
+          <span aria-hidden className="text-sm">
+            {playing ? "❚❚" : "▶"}
+          </span>
+        </button>
+      ) : null}
     </div>
   );
 }

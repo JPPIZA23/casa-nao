@@ -85,7 +85,10 @@ export function PublicFooter({
               <Link href="/galeria">Galería</Link>
             </li>
             <li>
-              <Link href="/tour-virtual">Tour virtual 360°</Link>
+              <Link href="/tour-virtual">Recorrido en video</Link>
+            </li>
+            <li>
+              <Link href="/precios">Precios</Link>
             </li>
             <li>
               <Link href="/politicas">Políticas</Link>

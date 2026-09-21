@@ -8,8 +8,6 @@ export const siteConfig = {
   currency: "USD",
   defaultWhatsApp: "+51916021799",
   defaultContactEmail: "casanaoperu@gmail.com",
-  maxGuests: 15,
   baseNightlyCents: 70000,
   lowSeasonMinNights: 2,
-  highSeasonMinNights: 3,
 } as const;
