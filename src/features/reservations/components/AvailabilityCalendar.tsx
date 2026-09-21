@@ -119,7 +119,7 @@ export function AvailabilityCalendar({
           range_start: "bg-teal text-white rounded-l-full",
           range_end: "bg-teal text-white rounded-r-full",
           range_middle: "bg-teal/30 text-ink",
-          disabled: "bg-rose/30 text-ink/40 line-through",
+          disabled: "text-ink/25",
           today: "underline",
         }}
       />

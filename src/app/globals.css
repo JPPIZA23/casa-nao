@@ -94,7 +94,15 @@
   }
 }
 
+/* Occupied night. Past/out-of-range days stay neutral grey (see `disabled`). */
+.cn-booked {
+  background: rgb(233 183 176 / 0.3);
+  color: rgb(17 17 17 / 0.4);
+  text-decoration: line-through;
+}
 /* Occupied night that is still a valid departure day (another stay arrives). */
 .cn-booked:not(:has(button[disabled])) {
   background: linear-gradient(135deg, transparent 50%, rgb(233 183 176 / 0.55) 50%);
+  color: inherit;
+  text-decoration: none;
 }

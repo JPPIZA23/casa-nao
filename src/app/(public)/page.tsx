@@ -10,7 +10,7 @@ import {
   StaggerChildren,
   StaggerItem,
 } from "@/components/motion/StaggerChildren";
-import { getPublicSettings } from "@/features/settings/public-settings";
+import { formatTime12h, getPublicSettings } from "@/features/settings/public-settings";
 import { ReservationSection } from "@/features/reservations/components/ReservationSection";
 import { getBasePricing } from "@/features/reservations/queries";
 import { commonSpaces, images, nightSlides, rooms, videos } from "@/content/media";
@@ -283,8 +283,8 @@ export default async function LandingPage() {
               km al norte de Lima por la Panamericana.
             </p>
             <p className="text-bg/60 text-sm">
-              Check-in {settings.checkin_time} · Check-out{" "}
-              {settings.checkout_time}
+              Check-in {formatTime12h(settings.checkin_time)} · Check-out{" "}
+              {formatTime12h(settings.checkout_time)}
             </p>
             <a
               href="https://www.google.com/maps/place/NORD+CONDOMINIO/@-4.199064,-81.1596561,16z"

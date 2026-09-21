@@ -20,7 +20,7 @@ export function PublicFooter({
   address: string;
 }) {
   return (
-    <footer className="border-t border-bg/20 bg-ink text-bg">
+    <footer className="border-t border-bg/20 bg-ink text-bg pb-20 md:pb-0">
       <div className="mx-auto max-w-7xl px-6 py-16 grid gap-12 md:grid-cols-4">
         <div className="space-y-4">
           <Logo className="h-[60px] w-[180px] text-bg" />

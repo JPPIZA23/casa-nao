@@ -25,7 +25,7 @@ export function TourVirtualClient({ tours }: { tours: Tour[] }) {
           playsInline
           preload="none"
           aria-label={`Video: ${active.label}`}
-          className="h-full w-full object-contain bg-ink"
+          className="h-full w-full object-cover bg-ink"
         />
       </div>
       <div className="space-y-6">
