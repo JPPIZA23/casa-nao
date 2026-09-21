@@ -22,6 +22,20 @@
       "when": 1777000279378,
       "tag": "0002_tidy_vermin",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790027975389,
+      "tag": "0003_audit_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790028000160,
+      "tag": "0004_permissions_constraints",
+      "breakpoints": true
     }
   ]
 }

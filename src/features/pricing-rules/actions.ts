@@ -6,14 +6,15 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { db } from "@/db";
 import { basePricing, pricingRules } from "@/db/schema";
 import { getBasePricing } from "@/features/reservations/queries";
-import { requireAdmin } from "@/lib/supabase/server";
+import { assertAdmin } from "@/lib/supabase/server";
+import { isIsoDate } from "@/lib/dates";
+import { MAX_STAY_NIGHTS, PROPERTY_MAX_GUESTS } from "@/features/reservations/rules";
 
 async function ensureAdmin() {
-  const { isAdmin } = await requireAdmin();
-  if (!isAdmin) throw new Error("Not authorized");
+  await assertAdmin();
 }
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = z.string().refine(isIsoDate, "Fecha inválida");
 
 const boolish = z
   .union([z.literal("on"), z.literal("true"), z.literal("false"), z.boolean()])
@@ -24,16 +25,16 @@ const boolish = z
 const ruleSchema = z
   .object({
     id: z.string().uuid().optional(),
-    name: z.string().trim().min(2),
+    name: z.string().trim().min(2, "Mínimo 2 caracteres").max(80, "Máximo 80 caracteres"),
     startDate: isoDate,
     endDate: isoDate,
     mode: z.enum(["manual", "discount"]).default("manual"),
     nightlyDollars: z.coerce.number().optional(),
     discountPct: z.coerce.number().optional(),
     minNights: z
-      .union([z.coerce.number().int().min(1), z.literal(""), z.null()])
+      .union([z.coerce.number().int().min(1).max(MAX_STAY_NIGHTS), z.literal(""), z.null()])
       .transform((v) => (v === "" || v === null ? null : (v as number))),
-    priority: z.coerce.number().int().default(0),
+    priority: z.coerce.number().int().min(0).max(1000).default(0),
     active: boolish,
   })
   .refine((d) => d.startDate <= d.endDate, {
@@ -111,6 +112,23 @@ export async function upsertPricingRule(
     nightlyCents = Math.round(data.nightlyDollars * 100);
   }
 
+  if (data.active) {
+    const overlaps = await findOverlappingRules({
+      startDate: data.startDate,
+      endDate: data.endDate,
+      priority: data.priority,
+      excludeId: data.id,
+    });
+    const tie = overlaps.find((r) => r.priority === data.priority);
+    if (tie) {
+      return {
+        ok: false,
+        error: `Se superpone con "${tie.name}" con la misma prioridad (${tie.priority}). Usa una prioridad distinta para que el precio sea inequívoco.`,
+        fieldErrors: { priority: "Prioridad repetida en fechas superpuestas" },
+      };
+    }
+  }
+
   const payload = {
     name: data.name,
     startDate: data.startDate,
@@ -159,7 +177,7 @@ async function findOverlappingRules(opts: {
   startDate: string;
   endDate: string;
   priority: number;
-  excludeId: string;
+  excludeId?: string;
 }): Promise<PricingRuleConflict[]> {
   const rows = await db
     .select()
@@ -167,7 +185,7 @@ async function findOverlappingRules(opts: {
     .where(
       and(
         eq(pricingRules.active, true),
-        ne(pricingRules.id, opts.excludeId),
+        opts.excludeId ? ne(pricingRules.id, opts.excludeId) : undefined,
         lte(pricingRules.startDate, opts.endDate),
         gte(pricingRules.endDate, opts.startDate),
       ),
@@ -183,9 +201,13 @@ async function findOverlappingRules(opts: {
 }
 
 const baseSchema = z.object({
-  nightlyDollars: z.coerce.number().min(1, "Mínimo 1"),
-  minNights: z.coerce.number().int().min(1, "Mínimo 1"),
-  maxGuests: z.coerce.number().int().min(1, "Mínimo 1"),
+  nightlyDollars: z.coerce.number().min(1, "Mínimo 1").max(100000, "Monto demasiado alto"),
+  minNights: z.coerce.number().int().min(1, "Mínimo 1").max(MAX_STAY_NIGHTS, `Máximo ${MAX_STAY_NIGHTS}`),
+  maxGuests: z.coerce
+    .number()
+    .int()
+    .min(1, "Mínimo 1")
+    .max(PROPERTY_MAX_GUESTS, `Máximo ${PROPERTY_MAX_GUESTS} (límite de la casa)`),
 });
 
 export type BasePricingFormState =

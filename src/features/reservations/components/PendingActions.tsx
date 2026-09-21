@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { ActionPopup } from "./ActionPopup";
+import { GENERIC_ADMIN_ERROR, type AdminActionResult } from "../action-result";
 
 type Props = {
-  confirmAction: () => Promise<void>;
-  rejectAction: () => Promise<void>;
+  confirmAction: () => Promise<AdminActionResult>;
+  rejectAction: () => Promise<AdminActionResult>;
 };
 
 export function PendingActions({ confirmAction, rejectAction }: Props) {
@@ -14,10 +15,14 @@ export function PendingActions({ confirmAction, rejectAction }: Props) {
   const [rejectOpen, setRejectOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const run = (action: () => Promise<void>) => {
+  const run = (action: () => Promise<AdminActionResult>) => {
     startTransition(async () => {
       try {
-        await action();
+        const res = await action();
+        if (!res.ok) {
+          setErrorMessage(res.error);
+          return;
+        }
       } catch (e) {
         setErrorMessage(toUserMessage(e));
       }
@@ -33,7 +38,7 @@ export function PendingActions({ confirmAction, rejectAction }: Props) {
           onClick={() => setConfirmOpen(true)}
           className="w-full sm:w-auto rounded-full bg-teal text-white tracking-label text-[11px] px-5 py-2 hover:bg-deep-ocean transition disabled:opacity-40"
         >
-          {pending ? "Procesando…" : "Confirmar"}
+          {pending ? "Procesando…" : "Confirmar (depósito recibido)"}
         </button>
         <button
           type="button"
@@ -48,7 +53,7 @@ export function PendingActions({ confirmAction, rejectAction }: Props) {
       <ActionPopup
         open={confirmOpen}
         title="Confirmar reserva"
-        description="Se confirmará la solicitud y se bloquearán automáticamente sus fechas en el calendario."
+        description="Confirma solo después de verificar el depósito acordado. Se bloquearán sus fechas en el calendario y se enviará la confirmación al huésped."
         confirmLabel={pending ? "Confirmando…" : "Sí, confirmar"}
         cancelLabel="Volver"
         tone="teal"
@@ -87,11 +92,6 @@ export function PendingActions({ confirmAction, rejectAction }: Props) {
 }
 
 function toUserMessage(error: unknown) {
-  if (error instanceof Error && error.message.trim()) {
-    if (error.message.includes("bloqueadas") || error.message.includes("ocupadas")) {
-      return "No se pudo confirmar: las fechas ya están ocupadas o bloqueadas.";
-    }
-    return error.message;
-  }
-  return "No se pudo completar la acción. Inténtalo nuevamente.";
+  console.error(error);
+  return GENERIC_ADMIN_ERROR;
 }

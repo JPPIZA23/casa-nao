@@ -1,31 +1,10 @@
-import { addMonths, startOfMonth } from "date-fns";
-import { and, eq, gte, lte, ne, or } from "drizzle-orm";
-import { db } from "@/db";
-import { blockedDates, reservations } from "@/db/schema";
-import { toIso } from "@/lib/dates";
+import { getAdminCalendarReasons } from "@/features/reservations/queries.admin";
 import { AdminCalendarClient } from "./AdminCalendarClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminCalendarPage() {
-  const today = startOfMonth(new Date());
-  const until = addMonths(today, 18);
-  const rows = await db
-    .select({ date: blockedDates.date, reason: blockedDates.reason })
-    .from(blockedDates)
-    .leftJoin(reservations, eq(blockedDates.reservationId, reservations.id))
-    .where(
-      and(
-        gte(blockedDates.date, toIso(today)),
-        lte(blockedDates.date, toIso(until)),
-        or(
-          ne(blockedDates.reason, "reservation"),
-          eq(reservations.status, "confirmed"),
-        ),
-      ),
-    );
-
-  const reasons = Object.fromEntries(rows.map((r) => [r.date, r.reason])) as Record<string, string>;
+  const reasons = await getAdminCalendarReasons();
 
   return (
     <div className="space-y-6">

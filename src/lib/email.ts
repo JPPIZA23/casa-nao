@@ -1,23 +1,39 @@
 import "server-only";
 import { Resend } from "resend";
 
-import { formatUSDPrecise } from "./money";
+import { siteConfig } from "@/config/site";
+import { formatEs } from "./dates";
+import { formatUSD } from "./money";
+
+export type EmailMessage = {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+  replyTo?: string;
+};
 
 export type ReservationEmailData = {
+  id: string;
+  reference: string | null;
   checkIn: string;
   checkOut: string;
   nights: number;
   guests: number;
-  docType: string;
-  docNumber: string;
   firstName: string;
   lastName: string;
   email: string;
   phone: string;
   message: string | null;
   totalCents: number;
-  currency: string;
 };
+
+export class EmailNotConfiguredError extends Error {
+  constructor() {
+    super("Email not configured (RESEND_API_KEY / RESEND_FROM / RESERVATION_NOTIFICATION_EMAIL)");
+    this.name = "EmailNotConfiguredError";
+  }
+}
 
 let cachedClient: Resend | null = null;
 
@@ -26,6 +42,10 @@ function getClient(): Resend | null {
   if (!apiKey) return null;
   if (!cachedClient) cachedClient = new Resend(apiKey);
   return cachedClient;
+}
+
+export function staffRecipient(): string | null {
+  return process.env.RESERVATION_NOTIFICATION_EMAIL?.trim() || null;
 }
 
 function escapeHtml(value: string): string {
@@ -37,81 +57,116 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function renderText(r: ReservationEmailData): string {
-  const total =
-    r.currency === "USD" ? formatUSDPrecise(r.totalCents) : `${r.totalCents / 100} ${r.currency}`;
-  const lines = [
-    "Nueva solicitud de reserva",
-    "",
-    `Nombre:     ${r.firstName} ${r.lastName}`,
-    `Documento:  ${r.docType} ${r.docNumber}`,
-    `Email:      ${r.email}`,
-    `Teléfono:   ${r.phone}`,
-    "",
-    `Check-in:   ${r.checkIn}`,
-    `Check-out:  ${r.checkOut}`,
-    `Noches:     ${r.nights}`,
-    `Huéspedes:  ${r.guests}`,
-    `Total:      ${total}`,
-  ];
-  if (r.message) {
-    lines.push("", "Mensaje:", r.message);
-  }
-  return lines.join("\n");
-}
+type Row = [label: string, value: string];
 
-function renderHtml(r: ReservationEmailData): string {
-  const total =
-    r.currency === "USD" ? formatUSDPrecise(r.totalCents) : `${r.totalCents / 100} ${r.currency}`;
-  const row = (label: string, value: string) =>
-    `<tr><td style="padding:4px 12px 4px 0;color:#555;">${escapeHtml(label)}</td><td style="padding:4px 0;">${escapeHtml(value)}</td></tr>`;
-  const messageBlock = r.message
-    ? `<p style="margin:16px 0 4px;color:#555;">Mensaje:</p><p style="margin:0;white-space:pre-wrap;">${escapeHtml(r.message)}</p>`
-    : "";
-  return `<!doctype html>
+function layout(title: string, intro: string[], rows: Row[], outro: string[] = []) {
+  const text = [
+    title,
+    "",
+    ...intro,
+    ...(intro.length ? [""] : []),
+    ...rows.map(([l, v]) => `${l}: ${v}`),
+    ...(outro.length ? ["", ...outro] : []),
+  ].join("\n");
+  const p = (s: string) => `<p style="margin:0 0 12px;">${escapeHtml(s)}</p>`;
+  const html = `<!doctype html>
 <html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;">
-  <h2 style="margin:0 0 12px;">Nueva solicitud de reserva</h2>
-  <table style="border-collapse:collapse;font-size:14px;">
-    ${row("Nombre", `${r.firstName} ${r.lastName}`)}
-    ${row("Documento", `${r.docType} ${r.docNumber}`)}
-    ${row("Email", r.email)}
-    ${row("Teléfono", r.phone)}
-    ${row("Check-in", r.checkIn)}
-    ${row("Check-out", r.checkOut)}
-    ${row("Noches", String(r.nights))}
-    ${row("Huéspedes", String(r.guests))}
-    ${row("Total", total)}
+  <h2 style="margin:0 0 12px;">${escapeHtml(title)}</h2>
+  ${intro.map(p).join("\n  ")}
+  <table style="border-collapse:collapse;font-size:14px;margin:0 0 12px;">
+    ${rows
+      .map(
+        ([l, v]) =>
+          `<tr><td style="padding:4px 12px 4px 0;color:#555;">${escapeHtml(l)}</td><td style="padding:4px 0;white-space:pre-wrap;">${escapeHtml(v)}</td></tr>`,
+      )
+      .join("\n    ")}
   </table>
-  ${messageBlock}
+  ${outro.map(p).join("\n  ")}
 </body></html>`;
+  return { text, html };
 }
 
-export async function sendReservationNotification(
-  reservation: ReservationEmailData,
-): Promise<void> {
-  const client = getClient();
-  const to = process.env.RESERVATION_NOTIFICATION_EMAIL;
-  const from = process.env.RESEND_FROM;
+function stayRows(r: ReservationEmailData): Row[] {
+  return [
+    ["Referencia", r.reference ?? "—"],
+    ["Llegada", formatEs(r.checkIn)],
+    ["Salida", formatEs(r.checkOut)],
+    ["Noches", String(r.nights)],
+    ["Huéspedes", String(r.guests)],
+    ["Total", formatUSD(r.totalCents)],
+  ];
+}
 
-  if (!client || !to || !from) {
-    console.warn(
-      "[email] Skipping reservation notification — missing RESEND_API_KEY, RESEND_FROM, or RESERVATION_NOTIFICATION_EMAIL.",
-    );
-    return;
-  }
-
-  const subject = `Nueva reserva: ${reservation.firstName} ${reservation.lastName} (${reservation.checkIn} → ${reservation.checkOut})`;
-
-  const result = await client.emails.send({
-    from,
+/** Staff alert. Contains no identity document number; details are in admin. */
+export function staffNewRequestEmail(r: ReservationEmailData, to: string): EmailMessage {
+  const adminUrl = `${siteConfig.url}/admin/reservas/${r.id}`;
+  const rows: Row[] = [
+    ["Nombre", `${r.firstName} ${r.lastName}`],
+    ["Email", r.email],
+    ["Teléfono", r.phone],
+    ...stayRows(r),
+  ];
+  if (r.message) rows.push(["Mensaje", r.message]);
+  return {
     to,
-    replyTo: reservation.email,
-    subject,
-    text: renderText(reservation),
-    html: renderHtml(reservation),
-  });
+    replyTo: r.email,
+    subject: `Nueva solicitud ${r.reference ?? ""}: ${r.firstName} ${r.lastName} (${r.checkIn} → ${r.checkOut})`,
+    ...layout("Nueva solicitud de reserva", [], rows, [`Ver en el panel: ${adminUrl}`]),
+  };
+}
 
-  if (result.error) {
-    throw new Error(`Resend error: ${result.error.message}`);
-  }
+export function guestRequestReceivedEmail(r: ReservationEmailData): EmailMessage {
+  return {
+    to: r.email,
+    subject: `Recibimos tu solicitud ${r.reference ?? ""} — ${siteConfig.name}`,
+    ...layout(
+      `Hola ${r.firstName}, recibimos tu solicitud`,
+      [
+        "Gracias por elegir CASA NAO. Revisaremos la disponibilidad y te escribiremos con las instrucciones para el depósito.",
+        "Importante: esta solicitud todavía no reserva las fechas. Quedan reservadas cuando confirmemos tu depósito.",
+      ],
+      stayRows(r),
+      ["Si tienes preguntas, responde a este correo."],
+    ),
+  };
+}
+
+export function guestReservationConfirmedEmail(r: ReservationEmailData): EmailMessage {
+  return {
+    to: r.email,
+    subject: `Reserva confirmada ${r.reference ?? ""} — ${siteConfig.name}`,
+    ...layout(
+      `¡Tu reserva está confirmada, ${r.firstName}!`,
+      ["Recibimos tu depósito y las fechas quedaron reservadas para ti."],
+      stayRows(r),
+      ["Te esperamos en CASA NAO. Si tienes preguntas, responde a este correo."],
+    ),
+  };
+}
+
+/**
+ * Sends through Resend. `idempotencyKey` must be stable per outbox event so a
+ * retry within Resend's 24h window cannot deliver twice.
+ */
+export async function sendEmail(
+  message: EmailMessage,
+  idempotencyKey: string,
+): Promise<{ providerId: string | null }> {
+  const client = getClient();
+  const from = process.env.RESEND_FROM?.trim();
+  if (!client || !from) throw new EmailNotConfiguredError();
+
+  const result = await client.emails.send(
+    {
+      from,
+      to: message.to,
+      replyTo: message.replyTo,
+      subject: message.subject,
+      text: message.text,
+      html: message.html,
+    },
+    { idempotencyKey },
+  );
+  if (result.error) throw new Error(`Resend error: ${result.error.message}`);
+  return { providerId: result.data?.id ?? null };
 }

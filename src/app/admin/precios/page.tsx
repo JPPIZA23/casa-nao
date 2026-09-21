@@ -1,6 +1,5 @@
-import { asc } from "drizzle-orm";
-import { db } from "@/db";
-import { pricingRules } from "@/db/schema";
+import type { pricingRules } from "@/db/schema";
+import { listPricingRulesForAdmin } from "@/features/reservations/queries.admin";
 import {
   deletePricingRule,
   upsertPricingRule,
@@ -15,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PreciosPage() {
   const [rules, base] = await Promise.all([
-    db.select().from(pricingRules).orderBy(asc(pricingRules.startDate)),
+    listPricingRulesForAdmin(),
     getBasePricing(),
   ]);
   const baseNightlyCents = base.nightlyCents;

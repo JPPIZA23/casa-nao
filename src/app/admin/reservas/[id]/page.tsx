@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getReservation } from "@/features/reservations/queries.admin";
+import { getReservation, getReservationActivity } from "@/features/reservations/queries.admin";
+import { getBasePricing } from "@/features/reservations/queries";
+import { EMAIL_KIND_LABELS, type EmailKind } from "@/features/notifications/outbox";
+import { EmailRetryButton } from "@/features/reservations/components/EmailRetryButton";
 import {
   confirmReservation,
   rejectReservation,
@@ -9,12 +12,13 @@ import {
   updateRejectedReservation,
   deleteRejectedReservation,
   deleteCancelledReservation,
+  retryEmail,
 } from "@/features/reservations/actions";
 import { RejectedActions } from "@/features/reservations/components/RejectedActions";
 import { ConfirmedActions } from "@/features/reservations/components/ConfirmedActions";
 import { PendingActions } from "@/features/reservations/components/PendingActions";
 import { CancelledActions } from "@/features/reservations/components/CancelledActions";
-import { formatUSDPrecise, formatUSD } from "@/lib/money";
+import { formatUSD } from "@/lib/money";
 import { formatEs } from "@/lib/dates";
 import { whatsappLink } from "@/lib/whatsapp";
 import { StatusBadge } from "@/components/layout/StatusBadge";
@@ -28,6 +32,10 @@ export default async function ReservationDetailPage({
   const { id } = await params;
   const r = await getReservation(id);
   if (!r) notFound();
+  const [{ emails, events }, base] = await Promise.all([
+    getReservationActivity(r.id),
+    getBasePricing(),
+  ]);
 
   const breakdown: NightlyBreakdown = (() => {
     try {
@@ -39,15 +47,15 @@ export default async function ReservationDetailPage({
 
   const confirm = async () => {
     "use server";
-    await confirmReservation(r.id);
+    return confirmReservation(r.id);
   };
   const reject = async () => {
     "use server";
-    await rejectReservation(r.id);
+    return rejectReservation(r.id);
   };
   const cancelConfirmed = async () => {
     "use server";
-    await cancelConfirmedReservation(r.id);
+    return cancelConfirmedReservation(r.id);
   };
   const saveNotes = async (fd: FormData) => {
     "use server";
@@ -56,15 +64,15 @@ export default async function ReservationDetailPage({
   };
   const saveRejectedEdit = async (fd: FormData) => {
     "use server";
-    await updateRejectedReservation(r.id, fd);
+    return updateRejectedReservation(r.id, fd);
   };
   const deleteRejected = async () => {
     "use server";
-    await deleteRejectedReservation(r.id);
+    return deleteRejectedReservation(r.id);
   };
   const deleteCancelled = async () => {
     "use server";
-    await deleteCancelledReservation(r.id);
+    return deleteCancelledReservation(r.id);
   };
 
   const wa = whatsappLink(
@@ -87,7 +95,9 @@ export default async function ReservationDetailPage({
 
       {/* Header */}
       <header>
-        <p className="tracking-label text-xs text-ink/60">Reserva</p>
+        <p className="tracking-label text-xs text-ink/60">
+          Reserva{r.reference ? ` · ${r.reference}` : ""}
+        </p>
         <h1 className="text-2xl md:text-3xl font-display">
           {r.firstName} {r.lastName}
         </h1>
@@ -136,6 +146,7 @@ export default async function ReservationDetailPage({
                 guests: r.guests,
                 message: r.message ?? "",
               }}
+              maxGuests={base.maxGuests}
               updateAction={saveRejectedEdit}
               deleteAction={deleteRejected}
             />
@@ -158,7 +169,7 @@ export default async function ReservationDetailPage({
           <p>{r.docType} · {r.docNumber}</p>
         </InfoCard>
         <InfoCard label="Total">
-          <p className="font-display text-2xl">{formatUSDPrecise(r.totalCents)}</p>
+          <p className="font-display text-2xl">{formatUSD(r.totalCents)}</p>
           <p className="text-ink/60 text-xs">{r.currency}</p>
         </InfoCard>
       </section>
@@ -192,6 +203,57 @@ export default async function ReservationDetailPage({
         </ul>
       </details>
 
+      {/* Notification delivery */}
+      <section className="rounded-xl border border-line bg-white/70 p-4">
+        <p className="tracking-label text-[11px] text-ink/60 mb-2">Correos</p>
+        {emails.length === 0 ? (
+          <p className="text-sm text-ink/60">Sin correos registrados.</p>
+        ) : (
+          <ul className="divide-y divide-line text-sm">
+            {emails.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>{EMAIL_KIND_LABELS[e.kind as EmailKind] ?? e.kind}</span>
+                <span className="flex items-center gap-3 text-xs text-ink/70">
+                  {e.status === "sent"
+                    ? `Aceptado por el proveedor ${e.sentAt ? formatEs(e.sentAt, "d MMM HH:mm") : ""}`
+                    : e.status === "failed"
+                      ? `Fallido tras ${e.attempts} intentos`
+                      : `En cola (${e.attempts} intentos)`}
+                  {e.lastError && e.status !== "sent" ? (
+                    <span className="text-rose-700" title={e.lastError}>
+                      · {e.lastError.slice(0, 60)}
+                    </span>
+                  ) : null}
+                  {e.status === "failed" || e.status === "pending" ? (
+                    <EmailRetryButton
+                      action={async () => {
+                        "use server";
+                        return retryEmail(e.id, r.id);
+                      }}
+                    />
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Status history */}
+      {events.length > 0 ? (
+        <section className="rounded-xl border border-line bg-white/70 p-4">
+          <p className="tracking-label text-[11px] text-ink/60 mb-2">Historial</p>
+          <ol className="space-y-1 text-sm text-ink/80">
+            {events.map((ev) => (
+              <li key={ev.id}>
+                {formatEs(ev.createdAt, "d MMM yyyy HH:mm")} · {ev.fromStatus ?? "—"} →{" "}
+                {ev.toStatus} <span className="text-ink/50">({ev.actor})</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+
       {/* Admin notes */}
       <section className="rounded-xl border border-line bg-white/70 p-4">
         <form action={saveNotes} className="space-y-3">
@@ -201,6 +263,7 @@ export default async function ReservationDetailPage({
               name="adminNotes"
               defaultValue={r.adminNotes ?? ""}
               rows={4}
+              maxLength={4000}
               placeholder="Observaciones para el equipo, no las ve el huésped."
               className="w-full rounded-md border border-line bg-white px-3 py-2 text-sm"
             />
