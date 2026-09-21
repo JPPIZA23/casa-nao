@@ -7,15 +7,13 @@ type Props = { src: string; poster: string };
 
 /**
  * Attaches the hero clip only after load, on portrait viewports, without
- * reduced-motion or data-saving preferences. Pauses when offscreen or hidden
- * and exposes a pause control (autoplay longer than 5 s).
+ * reduced-motion or data-saving preferences. Pauses when offscreen or hidden.
  */
 export function HeroVideoEnhancement({ src, poster }: Props) {
   const reduced = usePrefersReducedMotion();
   const ref = useRef<HTMLVideoElement>(null);
   const [enabled, setEnabled] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     if (reduced) {
@@ -34,7 +32,7 @@ export function HeroVideoEnhancement({ src, poster }: Props) {
     const el = ref.current;
     if (!enabled || !el) return;
     const sync = (inView: boolean) => {
-      if (inView && !document.hidden && !paused) void el.play().catch(() => undefined);
+      if (inView && !document.hidden) void el.play().catch(() => undefined);
       else el.pause();
     };
     let inView = true;
@@ -49,13 +47,12 @@ export function HeroVideoEnhancement({ src, poster }: Props) {
       io.disconnect();
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [enabled, paused]);
+  }, [enabled]);
 
   if (!enabled) return null;
 
   return (
-    <>
-      <video
+    <video
         ref={ref}
         src={src}
         poster={poster}
@@ -71,14 +68,5 @@ export function HeroVideoEnhancement({ src, poster }: Props) {
           (visible ? "opacity-100" : "opacity-0")
         }
       />
-      <button
-        type="button"
-        onClick={() => setPaused((p) => !p)}
-        aria-pressed={paused}
-        className="absolute bottom-6 right-6 z-10 h-11 min-w-11 rounded-full border border-bg/50 bg-ink/30 px-3 text-bg text-xs tracking-label backdrop-blur-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-bg"
-      >
-        {paused ? "Reproducir video" : "Pausar video"}
-      </button>
-    </>
   );
 }

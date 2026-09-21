@@ -1,5 +1,4 @@
 import Image from "next/image";
-import Link from "next/link";
 import type { Metadata } from "next";
 import { Logo } from "@/components/logos";
 import { HeroMedia } from "@/components/media/HeroMedia";
@@ -15,7 +14,7 @@ import { getPublicSettings } from "@/features/settings/public-settings";
 import { ReservationSection } from "@/features/reservations/components/ReservationSection";
 import { getBasePricing } from "@/features/reservations/queries";
 import { commonSpaces, images, nightSlides, rooms, videos } from "@/content/media";
-import { AMENITIES, NUMBER_OF_ROOMS } from "@/content/property";
+import { AMENITIES } from "@/content/property";
 
 export const revalidate = 120;
 
@@ -63,18 +62,7 @@ export default async function LandingPage() {
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ink/30 via-ink/10 to-ink/70" />
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 text-bg">
           <Logo className="h-[112px] w-[112px] text-bg" />
-          <h1 className="mt-8 font-display text-3xl md:text-5xl leading-tight max-w-2xl">
-            Casa frente al mar en El Ñuro, Piura
-          </h1>
-          <p className="mt-4 tracking-label text-xs md:text-sm text-bg/90">
-            Casa completa · {NUMBER_OF_ROOMS} habitaciones · hasta {base.maxGuests} huéspedes
-          </p>
-          <Link
-            href="#reserva"
-            className="mt-10 inline-flex min-h-11 items-center tracking-label text-xs bg-bg text-ink rounded-full px-6 py-3 hover:bg-sand transition"
-          >
-            Consultar disponibilidad
-          </Link>
+          <h1 className="sr-only">CASA NAO, casa frente al mar en El Ñuro, Piura</h1>
         </div>
         <div aria-hidden className="absolute bottom-6 left-1/2 -translate-x-1/2 text-bg/80 tracking-label text-[10px]">
           ↓ Desliza para explorar
