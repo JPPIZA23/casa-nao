@@ -30,7 +30,11 @@ export function AdminCalendarClient({ reasons }: { reasons: Record<string, strin
     }
     if (existing) {
       startTransition(async () => {
-        await removeManualBlock(iso);
+        const res = await removeManualBlock(iso);
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
         const { [iso]: removedDate, ...rest } = local;
         void removedDate;
         setLocal(rest);
@@ -38,7 +42,11 @@ export function AdminCalendarClient({ reasons }: { reasons: Record<string, strin
       });
     } else {
       startTransition(async () => {
-        await addManualBlock(iso);
+        const res = await addManualBlock(iso);
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
         setLocal({ ...local, [iso]: "manual" });
         toast.success(`Fecha bloqueada (${iso})`);
       });

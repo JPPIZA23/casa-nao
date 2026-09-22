@@ -2,10 +2,10 @@
 
 import { z } from "zod";
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { checkLoginRateLimit } from "@/lib/rate-limit";
 import { getAdminEmails, isAdminEmail } from "@/lib/auth/admin-allowlist";
+import { getClientIp } from "@/lib/request";
 
 const credentialsSchema = z.object({
   email: z.string().trim().max(254).email(),
@@ -24,15 +24,6 @@ function safeRedirectPath(path: string | undefined) {
   if (!path) return "/admin";
   if (!path.startsWith("/") || path.startsWith("//")) return "/admin";
   return path;
-}
-
-async function getClientIp() {
-  const h = await headers();
-  return (
-    h.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    h.get("x-real-ip") ??
-    "unknown"
-  );
 }
 
 export async function signInWithPassword(

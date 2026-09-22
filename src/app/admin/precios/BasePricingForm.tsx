@@ -17,25 +17,10 @@ export function BasePricingForm({ base }: { base: BasePricingInput }) {
   );
   const fe = state && !state.ok ? state.fieldErrors ?? {} : {};
   const errMsg = state && !state.ok ? state.error : null;
-  const okMsg = state && state.ok ? "Tarifa base actualizada." : null;
+  const okMsg = state && state.ok ? "Reglas generales actualizadas." : null;
 
   return (
-    <form action={action} className="grid gap-4 md:grid-cols-3">
-      <label className="block space-y-1.5">
-        <span className="tracking-label text-[11px] text-ink/70">Tarifa base (USD/noche)</span>
-        <input
-          name="nightlyDollars"
-          type="number"
-          step="0.01"
-          min="1"
-          required
-          defaultValue={base.nightlyCents / 100}
-          className={inputCls}
-        />
-        {fe.nightlyDollars ? (
-          <span className="block text-xs text-rose-700">{fe.nightlyDollars}</span>
-        ) : null}
-      </label>
+    <form action={action} className="grid gap-4 md:grid-cols-2">
       <label className="block space-y-1.5">
         <span className="tracking-label text-[11px] text-ink/70">Mínimo de noches</span>
         <input
@@ -56,6 +41,7 @@ export function BasePricingForm({ base }: { base: BasePricingInput }) {
           name="maxGuests"
           type="number"
           min={1}
+          max={15}
           required
           defaultValue={base.maxGuests}
           className={inputCls}
@@ -64,12 +50,12 @@ export function BasePricingForm({ base }: { base: BasePricingInput }) {
           <span className="block text-xs text-rose-700">{fe.maxGuests}</span>
         ) : null}
       </label>
-      <div className="md:col-span-3 flex items-center gap-3">
+      <div className="md:col-span-2 flex items-center gap-3">
         <button
           disabled={pending}
           className="rounded-full bg-ink text-bg tracking-label text-[11px] px-5 py-2.5 hover:bg-deep-ocean transition disabled:opacity-40"
         >
-          {pending ? "Guardando…" : "Guardar tarifa base"}
+          {pending ? "Guardando…" : "Guardar reglas generales"}
         </button>
         {errMsg ? <span className="text-xs text-rose-700">{errMsg}</span> : null}
         {okMsg ? <span className="text-xs text-emerald-700">{okMsg}</span> : null}

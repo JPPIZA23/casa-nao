@@ -48,7 +48,6 @@ export const metadata: Metadata = {
     description: siteConfig.description,
     images: [OG_IMAGE.url],
   },
-  alternates: { canonical: siteConfig.url },
   robots: { index: true, follow: true },
 };
 

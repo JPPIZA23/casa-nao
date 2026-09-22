@@ -1,8 +1,8 @@
 import Image from "next/image";
-import Link from "next/link";
 import type { Metadata } from "next";
 import { Logo } from "@/components/logos";
-import { HeroVideo } from "@/components/media/HeroVideo";
+import { HeroMedia } from "@/components/media/HeroMedia";
+import { posterUrl } from "@/components/media/poster";
 import { NightCarousel } from "@/components/media/NightCarousel";
 import { RoomCard } from "@/components/layout/RoomCard";
 import { FadeIn } from "@/components/motion/FadeIn";
@@ -10,93 +10,46 @@ import {
   StaggerChildren,
   StaggerItem,
 } from "@/components/motion/StaggerChildren";
-import { getPublicSettings } from "@/features/settings/public-settings";
+import { formatTime12h, getPublicSettings } from "@/features/settings/public-settings";
 import { ReservationSection } from "@/features/reservations/components/ReservationSection";
+import { getBasePricing } from "@/features/reservations/queries";
+import { commonSpaces, images, nightSlides, rooms, videos } from "@/content/media";
+import { AMENITIES } from "@/content/property";
 
 export const revalidate = 120;
 
 export const metadata: Metadata = {
   description:
     "Casa de lujo frente al mar en El Ñuro, Piura. Piscina, vista al mar y acceso directo a la playa.",
+  alternates: { canonical: "/" },
 };
 
-const HERO_VIDEO = "/videos/OCEAN_ZOOM_IN.webm";
+const roomCards = rooms.map((room) => ({
+  ...room,
+  image: images[room.leadImage],
+  video: room.video
+    ? {
+        src: videos[room.video].src,
+        poster: posterUrl(videos[room.video].posterId),
+        title: videos[room.video].title,
+      }
+    : undefined,
+}));
 
-const ROOMS = [
-  {
-    name: "Habitación 1",
-    detail: "Familiar: 1 cama king + 1 cama de plaza y media",
-    view: "Vista al mar",
-    videoSrc: "/videos/MAIN_ROOM_1_VIEW.webm",
-    poster: "/images/MAIN_ROOM_1.avif",
+const spaceCards = commonSpaces.map((space) => ({
+  ...space,
+  image: images[space.leadImage],
+  video: {
+    src: videos[space.video].src,
+    poster: posterUrl(videos[space.video].posterId),
+    title: videos[space.video].title,
   },
-  {
-    name: "Habitación 2",
-    detail: "Familiar: 1 cama king + 1 cama de plaza y media",
-    view: "Vista al mar",
-    videoSrc: "/videos/SLIDING_COURTAINS.webm",
-    poster: "/images/MAIN_ROOM_2.avif",
-  },
-  {
-    name: "Habitación 3",
-    detail: "Compartida: 2 camas de 2 plazas",
-    view: "Habitación compartida",
-    videoSrc: "/videos/ROOM_3_VIEW.webm",
-    poster: "/images/ROOM_3.avif",
-  },
-  {
-    name: "Habitación 4",
-    detail: "Compartida: 2 camas de 2 plazas",
-    view: "Habitación compartida",
-    videoSrc: "/videos/ROOM_4_VIEW.webm",
-    poster: "/images/ROOM_4.avif",
-  },
-  {
-    name: "Habitación 5",
-    detail: "Compartida: 2 camas de 2 plazas",
-    view: "Habitación compartida",
-    videoSrc: "/videos/ROOM_4_VIEW.webm",
-    poster: "/images/ROOM_5_3.avif",
-  },
-];
+}));
 
-const COMMON_SPACES = [
-  {
-    label: "Sala",
-    title: "La sala familiar",
-    copy: 'TV 86", sofás en L y luz natural durante todo el día.',
-    videoSrc: "/videos/TOUR_LIVING.webm",
-    poster: "/images/LIVING.avif",
-  },
-  {
-    label: "Cocina",
-    title: "Cocina abierta",
-    copy: "Equipada para cocinar en grupo, con ósmosis inversa y barra comedor.",
-    videoSrc: "/videos/KITCHEN_VIEW.webm",
-    poster: "/images/INSIDE_NIGHT_3.avif",
-  },
-  {
-    label: "Balcón",
-    title: "Balcón con vista al mar",
-    copy: "Vista al mar y a la piscina de borde infinito.",
-    videoSrc: "/videos/TOUR_TERRACE_360.webm",
-    poster: "/images/TERRACE.avif",
-  },
-];
-
-const NIGHT_SLIDES = [
-  { src: "/images/POOL_NIGHT.avif", alt: "Piscina de noche" },
-  { src: "/images/OUTSIDE_NIGHT.avif", alt: "Exterior de noche" },
-  { src: "/images/INSIDE_NIGHT.avif", alt: "Interior de noche" },
-  {
-    src: "/images/INSIDE_NIGHT_2.avif",
-    alt: "Interior de noche con luces cálidas",
-  },
-  { src: "/images/INSIDE_NIGHT_3.avif", alt: "Espacios interiores de noche" },
-];
+const NIGHT_SLIDES = nightSlides.map((id) => ({ src: images[id].src, alt: images[id].alt }));
 
 export default async function LandingPage() {
-  const settings = await getPublicSettings();
+  const [settings, base] = await Promise.all([getPublicSettings(), getBasePricing()]);
 
   return (
     <>
@@ -105,24 +58,13 @@ export default async function LandingPage() {
         data-header-tone="dark"
         className="relative h-[100svh] w-full overflow-hidden bg-ink"
       >
-        <HeroVideo
-          src={HERO_VIDEO}
-          className="absolute inset-0 h-full w-full object-cover object-[center_60%]"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-ink/20 via-transparent to-ink/70" />
+        <HeroMedia />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ink/30 via-ink/10 to-ink/70" />
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 text-bg">
           <Logo className="h-[112px] w-[112px] text-bg" />
-          <p className="mt-8 tracking-label text-xs md:text-sm text-bg/90">
-            DONDE EL LUJO SE ENCUENTRA CON LA CALMA
-          </p>
-          <Link
-            href="#reserva"
-            className="mt-12 tracking-label text-xs border border-bg/50 rounded-full px-6 py-3 hover:bg-bg hover:text-ink transition"
-          >
-            Reservar
-          </Link>
+          <h1 className="sr-only">CASA NAO, casa frente al mar en El Ñuro, Piura</h1>
         </div>
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 text-bg/80 tracking-label text-[10px]">
+        <div aria-hidden className="absolute bottom-6 left-1/2 -translate-x-1/2 text-bg/80 tracking-label text-[10px]">
           ↓ Desliza para explorar
         </div>
       </section>
@@ -134,9 +76,9 @@ export default async function LandingPage() {
           <h2 className="text-3xl md:text-5xl font-display leading-[1.1]">
             Bienvenido a CASA NAO
           </h2>
-          <h3 className="text-2xl font-display leading-[1.1]">
-            Donde el oceáno es parte de la arquitectura.
-          </h3>
+          <p className="text-2xl font-display leading-[1.1]">
+            Donde el océano es parte de la arquitectura.
+          </p>
           <p className="text-ink/75 text-lg leading-relaxed">
             Enclavada en primera línea de la playa del Ñuro, CASA NAO redefine
             el concepto de exclusividad frente al mar. Diseñada para viajeros
@@ -151,20 +93,22 @@ export default async function LandingPage() {
         <FadeIn className="grid md:grid-cols-2 gap-4">
           <div className="relative aspect-[4/5] overflow-hidden rounded-2xl">
             <Image
-              src="/images/ENTRANCE.avif"
-              alt="Entrada a CASA NAO"
+              src={images.front.src}
+              alt={images.front.alt}
               fill
-              sizes="(min-width: 768px) 50vw, 100vw"
+              quality={70}
+              sizes="(min-width: 1280px) 620px, (min-width: 768px) 50vw, 100vw"
               className="object-cover"
             />
           </div>
 
           <div className="relative aspect-[4/5] overflow-hidden rounded-2xl">
             <Image
-              src="/images/SIDE_VIEW.avif"
-              alt="Vista lateral de CASA NAO"
+              src={images.sideView.src}
+              alt={images.sideView.alt}
               fill
-              sizes="(min-width: 768px) 50vw, 100vw"
+              quality={70}
+              sizes="(min-width: 1280px) 620px, (min-width: 768px) 50vw, 100vw"
               className="object-cover"
             />
           </div>
@@ -189,7 +133,7 @@ export default async function LandingPage() {
           <div>
             <p className="tracking-label text-xs text-ink/60 mb-3">La casa</p>
             <h2 className="text-3xl md:text-5xl font-display">
-              Cinco habitaciones, quince huéspedes.
+              Cinco habitaciones, hasta {base.maxGuests} huéspedes.
             </h2>
           </div>
           <p className="hidden md:block text-sm text-ink/70 max-w-sm">
@@ -199,11 +143,11 @@ export default async function LandingPage() {
           </p>
         </FadeIn>
         <StaggerChildren className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {ROOMS.map((room) => (
-            <StaggerItem key={room.name}>
+          {roomCards.map((room) => (
+            <StaggerItem key={room.id}>
               <RoomCard
-                videoSrc={room.videoSrc}
-                poster={room.poster}
+                image={room.image}
+                video={room.video}
                 view={room.view}
                 name={room.name}
                 detail={room.detail}
@@ -225,12 +169,13 @@ export default async function LandingPage() {
             </h2>
           </FadeIn>
           <StaggerChildren className="grid md:grid-cols-3 gap-4">
-            {COMMON_SPACES.map((space) => (
+            {spaceCards.map((space) => (
               <StaggerItem key={space.title}>
                 <div className="space-y-4">
                   <RoomCard
-                    videoSrc={space.videoSrc}
-                    poster={space.poster}
+                    image={space.image}
+                    video={space.video}
+                    sizes="(min-width: 768px) 33vw, 100vw"
                     view={space.label}
                     name={space.title}
                     detail={space.copy}
@@ -275,57 +220,11 @@ export default async function LandingPage() {
             </h2>
           </FadeIn>
           <ul className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Casa en primera fila
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Piscina con borde infinito
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Balcón con vista al susent y al mar
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Parrilla con caja china
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Kamado
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Internet satelital
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Aire acondicionado en todos los cuartos
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              TVs 65&quot; y 70&quot; en habitaciones
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              TV 86&quot; en sala familiar
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Netflix y YouTube Premium
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Lavadora
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Estacionamiento
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Acceso directo a playa
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Grupo electrógeno de respaldo
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Agua tratada en toda la casa
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Ósmosis inversa en cocina
-            </li>
-            <li className="py-3 border-t border-line text-sm text-ink/80">
-              Limpieza diaria 8am-4pm
-            </li>
+            {AMENITIES.map((a) => (
+              <li key={a} className="py-3 border-t border-line text-sm text-ink/80">
+                {a}
+              </li>
+            ))}
           </ul>
         </div>
       </section>
@@ -363,7 +262,8 @@ export default async function LandingPage() {
             </h2>
             <p className="mt-3 text-ink/70 max-w-xl">
               Revisaremos las fechas y te responderemos en menos de 12 horas
-              (horario de atención {settings.attention_hours}).
+              (horario de atención {settings.attention_hours}). Tu solicitud no reserva
+              las fechas hasta que confirmemos tu depósito.
             </p>
           </FadeIn>
           <ReservationSection />
@@ -383,8 +283,8 @@ export default async function LandingPage() {
               km al norte de Lima por la Panamericana.
             </p>
             <p className="text-bg/60 text-sm">
-              Check-in {settings.checkin_time} · Check-out{" "}
-              {settings.checkout_time}
+              Check-in {formatTime12h(settings.checkin_time)} · Check-out{" "}
+              {formatTime12h(settings.checkout_time)}
             </p>
             <a
               href="https://www.google.com/maps/place/NORD+CONDOMINIO/@-4.199064,-81.1596561,16z"
