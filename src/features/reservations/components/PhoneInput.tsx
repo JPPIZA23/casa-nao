@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
+import { formatNationalInput } from "@/lib/phone";
 
 type Country = {
   iso: string;
@@ -11,7 +12,7 @@ type Country = {
 };
 
 const COUNTRIES: Country[] = [
-  { iso: "PE", name: "Perú", dial: "51", placeholder: "9XXXXXXXX" },
+  { iso: "PE", name: "Perú", dial: "51", placeholder: "987 654 321" },
   { iso: "AR", name: "Argentina", dial: "54", placeholder: "11XXXXXXXX" },
   { iso: "BO", name: "Bolivia", dial: "591", placeholder: "7XXXXXXX" },
   { iso: "BR", name: "Brasil", dial: "55", placeholder: "11XXXXXXXXX" },
@@ -42,9 +43,11 @@ type Props = {
   inputClassName: string;
   defaultValue?: string;
   error?: boolean;
+  inputId?: string;
+  describedBy?: string;
 };
 
-export function PhoneInput({ inputClassName, defaultValue, error }: Props) {
+export function PhoneInput({ inputClassName, defaultValue, error, inputId, describedBy }: Props) {
   const parsed = useMemo(() => parseInitial(defaultValue), [defaultValue]);
   const [dial, setDial] = useState<string>(parsed.dial);
   const [national, setNational] = useState<string>(parsed.national);
@@ -59,7 +62,7 @@ export function PhoneInput({ inputClassName, defaultValue, error }: Props) {
         value={dial}
         onChange={(e) => setDial(e.target.value)}
         className={cn(
-          "inline-flex items-center rounded-l-md border border-r-0 border-line bg-sand/40 text-sm text-ink/80 px-2 h-10 focus:outline-none focus:ring-2 focus:ring-teal",
+          "inline-flex items-center rounded-l-md border border-r-0 border-line bg-sand/40 text-sm text-ink/80 px-2 h-11 focus:outline-none focus:ring-2 focus:ring-teal",
           error && "border-rose-500/60",
         )}
       >
@@ -70,11 +73,19 @@ export function PhoneInput({ inputClassName, defaultValue, error }: Props) {
         ))}
       </select>
       <input
+        id={inputId}
         type="tel"
         inputMode="numeric"
+        aria-label="Número de celular"
+        aria-invalid={error || undefined}
+        aria-describedby={describedBy}
         autoComplete="tel-national"
-        value={national}
-        onChange={(e) => setNational(e.target.value.replace(/\D/g, ""))}
+        value={formatNationalInput(dial, national)}
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D/g, "");
+          setNational(dial === "51" ? digits.slice(0, 9) : digits.slice(0, 15));
+        }}
+        maxLength={dial === "51" ? 11 : 15}
         placeholder={active.placeholder}
         className={cn(inputClassName, "rounded-l-none")}
         required

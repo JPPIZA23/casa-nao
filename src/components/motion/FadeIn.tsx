@@ -16,15 +16,19 @@ export function FadeIn({
   as?: As;
 }) {
   const ref = useRef<HTMLElement | null>(null);
-  const [visible, setVisible] = useState(false);
+  // "idle" renders visible (no JS / already on screen); only below-fold
+  // content is hidden ("pending") until it scrolls into view.
+  const [phase, setPhase] = useState<"idle" | "pending" | "in">("idle");
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (el.getBoundingClientRect().top < window.innerHeight) return;
+    setPhase("pending");
     const io = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          setVisible(true);
+          setPhase("in");
           io.disconnect();
         }
       },
@@ -39,7 +43,7 @@ export function FadeIn({
     <Tag
       ref={ref as never}
       className={className}
-      data-reveal={visible ? "in" : ""}
+      data-reveal={phase}
       style={delay ? ({ ["--reveal-delay"]: `${delay * 1000}ms` } as React.CSSProperties) : undefined}
     >
       {children}

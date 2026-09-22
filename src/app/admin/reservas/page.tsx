@@ -1,25 +1,40 @@
 import Link from "next/link";
 import { listReservations } from "@/features/reservations/queries.admin";
 import { formatUSDPrecise } from "@/lib/money";
-import { formatEs } from "@/lib/dates";
+import { formatEs, isIsoDate } from "@/lib/dates";
 import { StatusBadge } from "@/components/layout/StatusBadge";
 
 type StatusFilter = "all" | "pending" | "confirmed" | "rejected" | "cancelled";
+const STATUS_VALUES: StatusFilter[] = ["all", "pending", "confirmed", "rejected", "cancelled"];
 
 export default async function ReservationsListPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; q?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ status?: string; q?: string; from?: string; to?: string; page?: string }>;
 }) {
   const sp = await searchParams;
-  const status = (sp.status as StatusFilter) ?? "all";
-  const rows = await listReservations({
+  const status: StatusFilter = STATUS_VALUES.includes(sp.status as StatusFilter)
+    ? (sp.status as StatusFilter)
+    : "all";
+  const from = sp.from && isIsoDate(sp.from) ? sp.from : undefined;
+  const to = sp.to && isIsoDate(sp.to) ? sp.to : undefined;
+  const { rows, page, hasMore } = await listReservations({
     status,
     search: sp.q,
-    from: sp.from,
-    to: sp.to,
-    limit: 100,
+    from,
+    to,
+    page: Number(sp.page) || 1,
   });
+  const pageHref = (p: number) => {
+    const qs = new URLSearchParams();
+    if (status !== "all") qs.set("status", status);
+    if (sp.q) qs.set("q", sp.q);
+    if (from) qs.set("from", from);
+    if (to) qs.set("to", to);
+    if (p > 1) qs.set("page", String(p));
+    const s = qs.toString();
+    return s ? `/admin/reservas?${s}` : "/admin/reservas";
+  };
 
   const statuses: { value: StatusFilter; label: string }[] = [
     { value: "all", label: "Todas" },
@@ -40,11 +55,31 @@ export default async function ReservationsListPage({
         <input
           name="q"
           defaultValue={sp.q ?? ""}
-          placeholder="Buscar por nombre, correo o doc."
+          placeholder="Buscar por nombre, correo, doc. o referencia"
+          aria-label="Buscar reservas"
           className="h-9 flex-1 rounded-md border border-line bg-white px-3 text-sm"
         />
+        <label className="flex items-center gap-1 text-xs text-ink/60">
+          Estadías desde
+          <input
+            type="date"
+            name="from"
+            defaultValue={from ?? ""}
+            className="h-9 rounded-md border border-line bg-white px-2 text-sm"
+          />
+        </label>
+        <label className="flex items-center gap-1 text-xs text-ink/60">
+          hasta
+          <input
+            type="date"
+            name="to"
+            defaultValue={to ?? ""}
+            className="h-9 rounded-md border border-line bg-white px-2 text-sm"
+          />
+        </label>
         <select
           name="status"
+          aria-label="Estado"
           defaultValue={status}
           className="h-9 rounded-md border border-line bg-white px-2 text-sm"
         >
@@ -140,6 +175,26 @@ export default async function ReservationsListPage({
           </div>
         </>
       )}
+
+      {page > 1 || hasMore ? (
+        <nav aria-label="Paginación" className="flex items-center justify-between text-sm">
+          {page > 1 ? (
+            <Link href={pageHref(page - 1)} className="underline underline-offset-4">
+              ← Anteriores
+            </Link>
+          ) : (
+            <span />
+          )}
+          <span className="text-ink/60">Página {page}</span>
+          {hasMore ? (
+            <Link href={pageHref(page + 1)} className="underline underline-offset-4">
+              Siguientes →
+            </Link>
+          ) : (
+            <span />
+          )}
+        </nav>
+      ) : null}
     </div>
   );
 }

@@ -2,9 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { ActionPopup } from "./ActionPopup";
+import { GENERIC_ADMIN_ERROR, type AdminActionResult } from "../action-result";
 
 type Props = {
-  cancelAction: () => Promise<void>;
+  cancelAction: () => Promise<AdminActionResult>;
 };
 
 export function ConfirmedActions({ cancelAction }: Props) {
@@ -15,7 +16,11 @@ export function ConfirmedActions({ cancelAction }: Props) {
   const onCancel = () => {
     startTransition(async () => {
       try {
-        await cancelAction();
+        const res = await cancelAction();
+        if (!res.ok) {
+          setErrorMessage(res.error);
+          return;
+        }
       } catch (error) {
         setErrorMessage(toUserMessage(error));
       }
@@ -60,6 +65,6 @@ export function ConfirmedActions({ cancelAction }: Props) {
 }
 
 function toUserMessage(error: unknown) {
-  if (error instanceof Error && error.message.trim()) return error.message;
-  return "No se pudo completar la acción. Inténtalo nuevamente.";
+  console.error(error);
+  return GENERIC_ADMIN_ERROR;
 }

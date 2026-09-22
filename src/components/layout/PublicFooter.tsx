@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatPhone } from "@/lib/phone";
 import { Logo } from "@/components/logos";
 import { siteConfig } from "@/config/site";
 
@@ -20,7 +21,7 @@ export function PublicFooter({
   address: string;
 }) {
   return (
-    <footer className="border-t border-bg/20 bg-ink text-bg">
+    <footer className="border-t border-bg/20 bg-ink text-bg pb-20 md:pb-0">
       <div className="mx-auto max-w-7xl px-6 py-16 grid gap-12 md:grid-cols-4">
         <div className="space-y-4">
           <Logo className="h-[60px] w-[180px] text-bg" />
@@ -35,7 +36,7 @@ export function PublicFooter({
                 target="_blank"
                 rel="noreferrer"
               >
-                WhatsApp {whatsapp}
+                WhatsApp {formatPhone(whatsapp)}
               </a>
             </li>
             <li>
@@ -85,7 +86,10 @@ export function PublicFooter({
               <Link href="/galeria">Galería</Link>
             </li>
             <li>
-              <Link href="/tour-virtual">Tour virtual 360°</Link>
+              <Link href="/tour-virtual">Recorrido en video</Link>
+            </li>
+            <li>
+              <Link href="/precios">Precios</Link>
             </li>
             <li>
               <Link href="/politicas">Políticas</Link>

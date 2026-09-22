@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { ActionPopup } from "./ActionPopup";
+import { GENERIC_ADMIN_ERROR, type AdminActionResult } from "../action-result";
 
 type Props = {
-  deleteAction: () => Promise<void>;
+  deleteAction: () => Promise<AdminActionResult>;
 };
 
 export function CancelledActions({ deleteAction }: Props) {
@@ -17,7 +18,11 @@ export function CancelledActions({ deleteAction }: Props) {
   const onDelete = () => {
     startTransition(async () => {
       try {
-        await deleteAction();
+        const res = await deleteAction();
+        if (!res.ok) {
+          setErrorMessage(res.error);
+          return;
+        }
         router.push("/admin/reservas");
       } catch (error) {
         setErrorMessage(toUserMessage(error));
@@ -63,6 +68,6 @@ export function CancelledActions({ deleteAction }: Props) {
 }
 
 function toUserMessage(error: unknown) {
-  if (error instanceof Error && error.message.trim()) return error.message;
-  return "No se pudo completar la acción. Inténtalo nuevamente.";
+  console.error(error);
+  return GENERIC_ADMIN_ERROR;
 }

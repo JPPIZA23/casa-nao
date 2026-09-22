@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { PhoneInput } from "./PhoneInput";
 import { ActionPopup } from "./ActionPopup";
+import { GENERIC_ADMIN_ERROR, type AdminActionResult } from "../action-result";
 
 type Props = {
   reservationId: string;
@@ -15,8 +16,9 @@ type Props = {
     guests: number;
     message: string;
   };
-  updateAction: (formData: FormData) => Promise<void>;
-  deleteAction: () => Promise<void>;
+  updateAction: (formData: FormData) => Promise<AdminActionResult>;
+  maxGuests: number;
+  deleteAction: () => Promise<AdminActionResult>;
 };
 
 const inputCls =
@@ -24,6 +26,7 @@ const inputCls =
 
 export function RejectedActions({
   defaults,
+  maxGuests,
   updateAction,
   deleteAction,
 }: Props) {
@@ -36,7 +39,11 @@ export function RejectedActions({
   const onDelete = () => {
     startTransition(async () => {
       try {
-        await deleteAction();
+        const res = await deleteAction();
+        if (!res.ok) {
+          setErrorMessage(res.error);
+          return;
+        }
         router.push("/admin/reservas");
       } catch (error) {
         setErrorMessage(toUserMessage(error));
@@ -65,7 +72,15 @@ export function RejectedActions({
       </div>
 
       {editing ? (
-        <form action={updateAction} className="grid gap-3 md:grid-cols-2 border-t border-line pt-4">
+        <form
+          action={(fd) =>
+            startTransition(async () => {
+              const res = await updateAction(fd);
+              if (!res.ok) setErrorMessage(res.error);
+              else setEditing(false);
+            })
+          }
+          className="grid gap-3 md:grid-cols-2 border-t border-line pt-4">
           <label className="block space-y-1">
             <span className="tracking-label text-[11px] text-ink/60">Nombres</span>
             <input name="firstName" defaultValue={defaults.firstName} className={inputCls} required />
@@ -88,7 +103,7 @@ export function RejectedActions({
               name="guests"
               type="number"
               min={1}
-              max={15}
+              max={maxGuests}
               defaultValue={defaults.guests}
               className={inputCls}
               required
@@ -138,6 +153,6 @@ export function RejectedActions({
 }
 
 function toUserMessage(error: unknown) {
-  if (error instanceof Error && error.message.trim()) return error.message;
-  return "No se pudo completar la acción. Inténtalo nuevamente.";
+  console.error(error);
+  return GENERIC_ADMIN_ERROR;
 }
