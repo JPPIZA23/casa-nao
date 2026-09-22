@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
+import { formatNationalInput } from "@/lib/phone";
 
 type Country = {
   iso: string;
@@ -11,7 +12,7 @@ type Country = {
 };
 
 const COUNTRIES: Country[] = [
-  { iso: "PE", name: "Perú", dial: "51", placeholder: "9XXXXXXXX" },
+  { iso: "PE", name: "Perú", dial: "51", placeholder: "987 654 321" },
   { iso: "AR", name: "Argentina", dial: "54", placeholder: "11XXXXXXXX" },
   { iso: "BO", name: "Bolivia", dial: "591", placeholder: "7XXXXXXX" },
   { iso: "BR", name: "Brasil", dial: "55", placeholder: "11XXXXXXXXX" },
@@ -79,8 +80,12 @@ export function PhoneInput({ inputClassName, defaultValue, error, inputId, descr
         aria-invalid={error || undefined}
         aria-describedby={describedBy}
         autoComplete="tel-national"
-        value={national}
-        onChange={(e) => setNational(e.target.value.replace(/\D/g, ""))}
+        value={formatNationalInput(dial, national)}
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D/g, "");
+          setNational(dial === "51" ? digits.slice(0, 9) : digits.slice(0, 15));
+        }}
+        maxLength={dial === "51" ? 11 : 15}
         placeholder={active.placeholder}
         className={cn(inputClassName, "rounded-l-none")}
         required

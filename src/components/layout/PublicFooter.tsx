@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatPhone } from "@/lib/phone";
 import { Logo } from "@/components/logos";
 import { siteConfig } from "@/config/site";
 
@@ -35,7 +36,7 @@ export function PublicFooter({
                 target="_blank"
                 rel="noreferrer"
               >
-                WhatsApp {whatsapp}
+                WhatsApp {formatPhone(whatsapp)}
               </a>
             </li>
             <li>

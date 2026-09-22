@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isIsoDate, todayIso } from "@/lib/dates";
+import { isPeruvianMobile } from "@/lib/phone";
 import { PROPERTY_MAX_GUESTS, validateStayDates } from "./rules";
 
 export const isoDateSchema = z
@@ -20,7 +21,11 @@ export const phoneE164Schema = z
   .trim()
   .regex(
     /^\+\d{7,15}$/,
-    "Ingresa un celular válido con código de país (ej. +51987654321)",
+    "Ingresa un celular válido con código de país (ej. +51 987 654 321)",
+  )
+  .refine(
+    (v) => !v.startsWith("+51") || isPeruvianMobile(v),
+    "El celular peruano debe tener 9 dígitos y empezar con 9 (ej. 987 654 321)",
   );
 
 const firstNameSchema = z

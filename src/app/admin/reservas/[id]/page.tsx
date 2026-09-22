@@ -21,6 +21,7 @@ import { CancelledActions } from "@/features/reservations/components/CancelledAc
 import { formatUSD } from "@/lib/money";
 import { formatEs } from "@/lib/dates";
 import { whatsappLink } from "@/lib/whatsapp";
+import { formatPhone, telHref } from "@/lib/phone";
 import { StatusBadge } from "@/components/layout/StatusBadge";
 import type { NightlyBreakdown } from "@/types";
 
@@ -163,7 +164,11 @@ export default async function ReservationDetailPage({
       <section className="grid gap-3 sm:grid-cols-3">
         <InfoCard label="Contacto">
           <p className="truncate">{r.email}</p>
-          <p>{r.phone.startsWith("+") ? r.phone : `+51 ${r.phone}`}</p>
+          <p>
+            <a href={telHref(r.phone)} className="underline underline-offset-2">
+              {formatPhone(r.phone)}
+            </a>
+          </p>
         </InfoCard>
         <InfoCard label="Documento">
           <p>{r.docType} · {r.docNumber}</p>

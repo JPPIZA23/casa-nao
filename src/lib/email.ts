@@ -3,6 +3,7 @@ import "server-only";
 import { siteConfig } from "@/config/site";
 import { formatEs, formatTime12h } from "./dates";
 import { formatUSD } from "./money";
+import { formatPhone, telHref } from "./phone";
 import { EMAIL_LOGO_ATTACHMENT, EMAIL_LOGO_CID } from "./email-logo";
 
 export type EmailAttachment = {
@@ -258,7 +259,7 @@ function stayRows(r: ReservationEmailData, ctx: EmailContext, totalLabel: string
 
 function guestFooter(ctx: EmailContext): string[] {
   return [
-    `WhatsApp ${ctx.whatsapp} · ${ctx.contactEmail} · Atención ${ctx.attentionHours}`,
+    `WhatsApp ${formatPhone(ctx.whatsapp)} · ${ctx.contactEmail} · Atención ${ctx.attentionHours}`,
     ctx.addressLine,
     "Recibes este correo por tu solicitud de reserva en casanao.pe. Puedes responder directamente a este mensaje.",
   ];
@@ -284,7 +285,8 @@ export function staffNewRequestEmail(
       rows: [
         { label: "Nombre", value: `${r.firstName} ${r.lastName}` },
         { label: "Correo", value: r.email, href: `mailto:${r.email}` },
-        { label: "Celular", value: r.phone, href: waLink(r.phone) },
+        { label: "Celular", value: formatPhone(r.phone), href: telHref(r.phone) },
+        { label: "WhatsApp", value: "Abrir chat", href: waLink(r.phone) },
       ],
     },
   ];

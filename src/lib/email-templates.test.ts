@@ -60,6 +60,12 @@ describe("email templates", () => {
     expect(all[1].text).toContain("todavía no reserva las fechas");
   });
 
+  it("shows Peruvian phones as 3-3-3 with a tap-to-call link", () => {
+    expect(all[0].html).toContain("+51 987 654 321");
+    expect(all[0].html).toContain('href="tel:+51987654321"');
+    expect(all[0].text).toContain("Celular: +51 987 654 321");
+  });
+
   it("links staff to the admin panel and lets them reply to the guest", () => {
     expect(all[0].html).toContain("/admin/reservas/5b0c7f1e-8f8a-4c1b-9d59-7b9d2a3c4e5f");
     expect(all[0].replyTo).toBe("ana@example.com");

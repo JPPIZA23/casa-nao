@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { formatPhone } from "@/lib/phone";
 import { formatTime12h, getPublicSettings } from "@/features/settings/public-settings";
 
 export const revalidate = 300;
@@ -72,7 +73,7 @@ export default async function PoliticasPage() {
             <a href={`mailto:${settings.contact_email}`} className="underline">
               {settings.contact_email}
             </a>{" "}
-            o por WhatsApp {settings.whatsapp}.
+            o por WhatsApp {formatPhone(settings.whatsapp)}.
           </p>
         </section>
       </div>

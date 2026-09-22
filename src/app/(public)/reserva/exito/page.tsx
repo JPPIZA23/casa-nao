@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatPhone } from "@/lib/phone";
 import type { Metadata } from "next";
 import { getPublicSettings } from "@/features/settings/public-settings";
 
@@ -41,7 +42,7 @@ export default async function ReservaExitoPage({
             rel="noreferrer"
             className="underline"
           >
-            {s.whatsapp}
+            {formatPhone(s.whatsapp)}
           </a>{" "}
           si tienes alguna pregunta.
         </p>
