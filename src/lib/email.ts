@@ -3,6 +3,15 @@ import "server-only";
 import { siteConfig } from "@/config/site";
 import { formatEs, formatTime12h } from "./dates";
 import { formatUSD } from "./money";
+import { EMAIL_LOGO_ATTACHMENT, EMAIL_LOGO_CID } from "./email-logo";
+
+export type EmailAttachment = {
+  filename: string;
+  content: string;
+  content_type?: string;
+  /** Referenced from HTML as `cid:<content_id>` (inline image). */
+  content_id?: string;
+};
 
 export type EmailMessage = {
   to: string;
@@ -10,6 +19,7 @@ export type EmailMessage = {
   text: string;
   html: string;
   replyTo?: string;
+  attachments?: EmailAttachment[];
 };
 
 /** Persist this complete request before contacting the provider. */
@@ -128,7 +138,7 @@ function waLink(phone: string, text?: string) {
 
 function renderHtml(l: Layout): string {
   const e = escapeHtml;
-  const logo = `${siteConfig.url}/logos/logo-black.png`;
+  const logo = `cid:${EMAIL_LOGO_CID}`;
   const tone = TONES[l.badge.tone];
   const value = (r: Row) =>
     (r.href
@@ -224,7 +234,7 @@ function renderText(l: Layout): string {
 }
 
 function render(l: Layout) {
-  return { html: renderHtml(l), text: renderText(l) };
+  return { html: renderHtml(l), text: renderText(l), attachments: [{ ...EMAIL_LOGO_ATTACHMENT }] };
 }
 
 function stayRows(r: ReservationEmailData, ctx: EmailContext, totalLabel: string): Row[] {
