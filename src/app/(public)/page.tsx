@@ -63,12 +63,12 @@ export default async function LandingPage() {
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 text-bg">
           <Logo className="h-[112px] w-[112px] text-bg" />
           <h1 className="sr-only">CASA NAO, casa frente al mar en El Ñuro, Piura</h1>
-          <p className="mt-6 max-w-xl text-base md:text-lg font-light tracking-wide text-bg/90">
+          <p className="mt-6 max-w-xl font-sans text-base md:text-lg font-light tracking-label text-bg/90">
             Donde el lujo se encuentra con la calma
           </p>
           <a
             href="#reserva"
-            className="pointer-events-auto mt-8 rounded-full border border-bg/70 px-7 py-2.5 text-sm font-light tracking-wide transition-colors hover:bg-bg hover:text-ink"
+            className="pointer-events-auto mt-8 rounded-full border border-bg/70 px-7 py-2.5 font-sans text-sm font-light tracking-label transition-colors hover:bg-bg hover:text-ink"
           >
             Reservar
           </a>

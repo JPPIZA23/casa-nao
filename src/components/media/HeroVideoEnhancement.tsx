@@ -1,72 +1,77 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { prefersDataSaving, usePrefersReducedMotion } from "./preferences";
 
-type Props = { src: string; poster: string };
+type Props = { src: string };
 
-/**
- * Attaches the hero clip only after load, on portrait viewports, without
- * reduced-motion or data-saving preferences. Pauses when offscreen or hidden.
- */
-export function HeroVideoEnhancement({ src, poster }: Props) {
-  const reduced = usePrefersReducedMotion();
+/** Load immediately on every viewport; pause only while offscreen or hidden. */
+export function HeroVideoEnhancement({ src }: Props) {
   const ref = useRef<HTMLVideoElement>(null);
-  const [enabled, setEnabled] = useState(false);
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    if (reduced) {
-      setEnabled(false);
-      return;
-    }
-    const portrait = window.matchMedia("(orientation: portrait)").matches;
-    if (!portrait || prefersDataSaving()) return;
-    const start = () => setEnabled(true);
-    if (document.readyState === "complete") start();
-    else window.addEventListener("load", start, { once: true });
-    return () => window.removeEventListener("load", start);
-  }, [reduced]);
+  const [needsPlay, setNeedsPlay] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
-    if (!enabled || !el) return;
-    const sync = (inView: boolean) => {
-      if (inView && !document.hidden) void el.play().catch(() => undefined);
-      else el.pause();
-    };
+    if (!el) return;
+    let active = true;
     let inView = true;
+    el.muted = true;
+    const sync = () => {
+      if (inView && !document.hidden) {
+        void el.play().catch((error: unknown) => {
+          if (active && inView && !document.hidden &&
+              !(error instanceof DOMException && error.name === "AbortError")) {
+            setNeedsPlay(true);
+          }
+        });
+      } else {
+        el.pause();
+      }
+    };
+    sync();
     const io = new IntersectionObserver(([entry]) => {
       inView = entry.isIntersecting;
-      sync(inView);
+      sync();
     });
     io.observe(el);
-    const onVis = () => sync(inView);
-    document.addEventListener("visibilitychange", onVis);
+    document.addEventListener("visibilitychange", sync);
     return () => {
+      active = false;
       io.disconnect();
-      document.removeEventListener("visibilitychange", onVis);
+      document.removeEventListener("visibilitychange", sync);
     };
-  }, [enabled]);
+  }, [src]);
 
-  if (!enabled) return null;
+  const play = () => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.error) el.load();
+    void el.play().catch(() => setNeedsPlay(true));
+  };
 
   return (
-    <video
+    <>
+      <video
         ref={ref}
         src={src}
-        poster={poster}
+        autoPlay
         muted
         loop
         playsInline
         preload="auto"
         aria-hidden
-        onPlaying={() => setVisible(true)}
-        onError={() => setEnabled(false)}
-        className={
-          "absolute inset-0 h-full w-full object-cover transition-opacity duration-700 " +
-          (visible ? "opacity-100" : "opacity-0")
-        }
+        onPlaying={() => setNeedsPlay(false)}
+        onError={() => setNeedsPlay(true)}
+        className="absolute inset-0 h-full w-full bg-ink object-cover"
       />
+      {needsPlay && (
+        <button
+          type="button"
+          onClick={play}
+          className="absolute bottom-16 left-1/2 z-20 -translate-x-1/2 rounded-full border border-bg/70 bg-ink/60 px-5 py-3 font-sans text-xs text-bg tracking-label"
+        >
+          Reproducir video
+        </button>
+      )}
+    </>
   );
 }
