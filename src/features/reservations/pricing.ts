@@ -13,13 +13,42 @@ export type PricingRuleInput = {
   priority: number;
   kind: PricingRuleKind;
   discountPct: number | null;
+  /** Fixed-price seasons: nightly price per tier id. */
+  tierPrices?: Record<string, number> | null;
+};
+
+export type PriceTier = {
+  id: string;
+  minGuests: number;
+  maxGuests: number;
+  nightlyCents: number;
 };
 
 export type BasePricingInput = {
-  nightlyCents: number;
   minNights: number;
   maxGuests: number;
+  /** Group-size prices, sorted by `minGuests`, covering 1..maxGuests. */
+  tiers: PriceTier[];
 };
+
+/** Tier that prices a group of `guests` (clamped to the configured range). */
+export function tierForGuests(tiers: readonly PriceTier[], guests: number): PriceTier {
+  if (!tiers.length) throw new Error("No price tiers configured");
+  const sorted = [...tiers].sort((a, b) => a.minGuests - b.minGuests);
+  return (
+    sorted.find((t) => guests >= t.minGuests && guests <= t.maxGuests) ??
+    (guests < sorted[0].minGuests ? sorted[0] : sorted[sorted.length - 1])
+  );
+}
+
+/** Nightly price for one night given the resolved season (if any) and tier. */
+export function nightlyPrice(rule: PricingRuleInput | undefined, tier: PriceTier): number {
+  if (!rule) return tier.nightlyCents;
+  if (rule.kind === "discount" && rule.discountPct) {
+    return Math.round(tier.nightlyCents * (1 - rule.discountPct / 100));
+  }
+  return rule.tierPrices?.[tier.id] ?? rule.nightlyCents;
+}
 
 export type StayNight = {
   date: string;
@@ -32,6 +61,8 @@ export type StayNight = {
 
 export type StayCalc = {
   nights: number;
+  /** Group-size tier used for every night of this quote. */
+  tier: PriceTier;
   breakdown: StayNight[];
   totalCents: number;
   baseTotalCents: number;
@@ -78,15 +109,18 @@ export function resolveRule<R extends PricingRuleInput>(
 
 /**
  * Pure stay calculator. `checkIn` and `checkOut` are date-only.
- * Nights are the days in `[checkIn, checkOut)`. Callers must validate the
- * interval (see `validateStayDates`) before calling.
+ * Nights are the days in `[checkIn, checkOut)`; each night is priced for the
+ * group's size tier. Callers must validate the interval (see
+ * `validateStayDates`) and guest count before calling.
  */
 export function calculateStay(
   checkIn: Date | string,
   checkOut: Date | string,
   rules: readonly PricingRuleInput[],
   base: BasePricingInput,
+  guests: number,
 ): StayCalc {
+  const tier = tierForGuests(base.tiers, guests);
   const start = typeof checkIn === "string" ? parseISO(checkIn) : checkIn;
   const end = typeof checkOut === "string" ? parseISO(checkOut) : checkOut;
 
@@ -98,13 +132,13 @@ export function calculateStay(
   const breakdown: StayNight[] = nightDates.map((d) => {
     const iso = toIso(d);
     const hit = resolveRule(iso, rules);
-    const cents = hit ? hit.nightlyCents : base.nightlyCents;
+    const cents = nightlyPrice(hit, tier);
     if (hit?.minNights) minNightsRequired = Math.max(minNightsRequired, hit.minNights);
     if (hit?.name) applied.add(hit.name);
     return {
       date: iso,
       cents,
-      baseCents: base.nightlyCents,
+      baseCents: tier.nightlyCents,
       ruleName: hit?.name,
       ruleKind: hit?.kind,
       discountPct: hit?.kind === "discount" ? hit.discountPct : null,
@@ -121,6 +155,7 @@ export function calculateStay(
 
   return {
     nights: breakdown.length,
+    tier,
     breakdown,
     totalCents,
     baseTotalCents,

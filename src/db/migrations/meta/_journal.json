@@ -50,6 +50,13 @@
       "when": 1790031047679,
       "tag": "0006_legacy_schema_and_validation",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790084770169,
+      "tag": "0007_group_size_pricing",
+      "breakpoints": true
     }
   ]
 }

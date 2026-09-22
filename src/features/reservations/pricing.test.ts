@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { calculateStay, monthlyDiscountBadges, resolveRule, type PricingRuleInput } from "./pricing";
+import {
+  calculateStay,
+  monthlyDiscountBadges,
+  resolveRule,
+  tierForGuests,
+  type PricingRuleInput,
+} from "./pricing";
 
-const base = { nightlyCents: 70000, minNights: 2, maxGuests: 15 };
+const tiers = [
+  { id: "t1", minGuests: 1, maxGuests: 4, nightlyCents: 32000 },
+  { id: "t2", minGuests: 5, maxGuests: 9, nightlyCents: 45000 },
+  { id: "t3", minGuests: 10, maxGuests: 15, nightlyCents: 70000 },
+];
+const base = { minNights: 2, maxGuests: 15, tiers };
 
 const discount = (over: Partial<PricingRuleInput>): PricingRuleInput => ({
   name: "Promo",
@@ -17,7 +28,7 @@ const discount = (over: Partial<PricingRuleInput>): PricingRuleInput => ({
 
 describe("calculateStay", () => {
   it("prices every night at base without rules", () => {
-    const s = calculateStay("2026-11-01", "2026-11-04", [], base);
+    const s = calculateStay("2026-11-01", "2026-11-04", [], base, 12);
     expect(s.nights).toBe(3);
     expect(s.totalCents).toBe(210000);
     expect(s.appliedDiscountPct).toBeNull();
@@ -25,14 +36,14 @@ describe("calculateStay", () => {
   });
 
   it("does not show 20% when only one of two nights is discounted", () => {
-    const s = calculateStay("2026-10-31", "2026-11-02", [discount({})], base);
+    const s = calculateStay("2026-10-31", "2026-11-02", [discount({})], base, 12);
     expect(s.totalCents).toBe(56000 + 70000);
     expect(s.appliedDiscountPct).toBeNull();
     expect(s.effectiveDiscountPct).toBe(10);
   });
 
   it("shows the uniform discount when every night has it", () => {
-    const s = calculateStay("2026-10-02", "2026-10-04", [discount({})], base);
+    const s = calculateStay("2026-10-02", "2026-10-04", [discount({})], base, 12);
     expect(s.appliedDiscountPct).toBe(20);
     expect(s.effectiveDiscountPct).toBe(20);
   });
@@ -43,13 +54,14 @@ describe("calculateStay", () => {
       "2027-01-01",
       [discount({ kind: "manual", discountPct: null, nightlyCents: 90000, startDate: "2026-12-20", endDate: "2027-01-05", minNights: 4 })],
       base,
+      12,
     );
     expect(s.minNightsRequired).toBe(4);
   });
 
   it("returns zero nights for empty or reversed intervals", () => {
-    expect(calculateStay("2026-10-05", "2026-10-05", [], base).nights).toBe(0);
-    expect(calculateStay("2026-10-05", "2026-10-01", [], base).nights).toBe(0);
+    expect(calculateStay("2026-10-05", "2026-10-05", [], base, 12).nights).toBe(0);
+    expect(calculateStay("2026-10-05", "2026-10-01", [], base, 12).nights).toBe(0);
   });
 });
 
@@ -87,5 +99,43 @@ describe("monthlyDiscountBadges", () => {
       endDate: "2026-10-16",
     });
     expect(monthlyDiscountBadges(october, [discount({}), override])).toEqual([]);
+  });
+});
+
+describe("group-size tiers", () => {
+  it("picks the tier by guest count at the boundaries", () => {
+    expect(tierForGuests(tiers, 1).id).toBe("t1");
+    expect(tierForGuests(tiers, 4).id).toBe("t1");
+    expect(tierForGuests(tiers, 5).id).toBe("t2");
+    expect(tierForGuests(tiers, 9).id).toBe("t2");
+    expect(tierForGuests(tiers, 10).id).toBe("t3");
+    expect(tierForGuests(tiers, 15).id).toBe("t3");
+  });
+
+  it("prices each night at the group's tier", () => {
+    expect(calculateStay("2026-11-01", "2026-11-03", [], base, 2).totalCents).toBe(64000);
+    expect(calculateStay("2026-11-01", "2026-11-03", [], base, 7).totalCents).toBe(90000);
+  });
+
+  it("applies percentage seasons to the tier price", () => {
+    const s = calculateStay("2026-10-02", "2026-10-03", [discount({})], base, 3);
+    expect(s.totalCents).toBe(25600);
+    expect(s.breakdown[0].baseCents).toBe(32000);
+  });
+
+  it("uses the fixed season price for the group's tier", () => {
+    const fixed = discount({
+      kind: "manual",
+      discountPct: null,
+      nightlyCents: 90000,
+      tierPrices: { t1: 40000, t2: 55000, t3: 90000 },
+    });
+    expect(calculateStay("2026-10-02", "2026-10-03", [fixed], base, 2).totalCents).toBe(40000);
+    expect(calculateStay("2026-10-02", "2026-10-03", [fixed], base, 6).totalCents).toBe(55000);
+  });
+
+  it("falls back to the legacy single price when a tier price is missing", () => {
+    const legacy = discount({ kind: "manual", discountPct: null, nightlyCents: 56000, tierPrices: null });
+    expect(calculateStay("2026-10-02", "2026-10-03", [legacy], base, 2).totalCents).toBe(56000);
   });
 });

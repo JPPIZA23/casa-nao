@@ -2,7 +2,13 @@ import "server-only";
 
 import { and, asc, desc, eq, gt, gte, ilike, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { reservations, blockedDates, pricingRules, reservationEvents } from "@/db/schema";
+import {
+  reservations,
+  blockedDates,
+  pricingRules,
+  pricingRuleTierPrices,
+  reservationEvents,
+} from "@/db/schema";
 import { listEmailsForReservation } from "@/features/notifications/outbox";
 import { assertAdmin } from "@/lib/supabase/server";
 import { addMonthsIso, monthBounds, todayIso } from "@/lib/dates";
@@ -144,7 +150,16 @@ export async function getAdminCalendarReasons() {
 
 export async function listPricingRulesForAdmin() {
   await assertAdmin();
-  return db.select().from(pricingRules).orderBy(asc(pricingRules.startDate));
+  const [rules, tierRows] = await Promise.all([
+    db.select().from(pricingRules).orderBy(asc(pricingRules.startDate)),
+    db.select().from(pricingRuleTierPrices),
+  ]);
+  return rules.map((r) => ({
+    ...r,
+    tierPrices: Object.fromEntries(
+      tierRows.filter((t) => t.ruleId === r.id).map((t) => [t.tierId, t.nightlyCents]),
+    ) as Record<string, number>,
+  }));
 }
 
 export async function getReservationActivity(reservationId: string) {

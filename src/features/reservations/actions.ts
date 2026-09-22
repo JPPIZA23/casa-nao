@@ -110,7 +110,7 @@ export async function submitReservation(
     return { ok: false, error, fieldErrors: { guests: error } };
   }
 
-  const stay = calculateStay(input.checkIn, input.checkOut, rules, base);
+  const stay = calculateStay(input.checkIn, input.checkOut, rules, base, input.guests);
   if (stay.nights < stay.minNightsRequired) {
     const error = `Las fechas seleccionadas requieren mínimo ${stay.minNightsRequired} noches.`;
     return { ok: false, error, fieldErrors: { checkOut: error } };

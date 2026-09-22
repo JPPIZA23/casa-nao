@@ -4,8 +4,9 @@ import { calculateStay } from "./pricing";
 
 const selection = { checkIn: "2026-10-01", checkOut: "2026-10-03", guests: 2 };
 const stay = calculateStay(selection.checkIn, selection.checkOut, [], {
-  nightlyCents: 80000, minNights: 2, maxGuests: 15,
-});
+  minNights: 2, maxGuests: 15,
+  tiers: [{ id: "t1", minGuests: 1, maxGuests: 15, nightlyCents: 80000 }],
+}, selection.guests);
 const revision = { ...selection, stay };
 
 describe("revised quote selection", () => {

@@ -102,8 +102,8 @@ export function ReservationForm({ blockedIso, rules, base, monthlyDiscounts, tod
 
   const estimatedStay = useMemo(() => {
     if (!range?.from || !range?.to) return null;
-    return calculateStay(range.from, range.to, rules, base);
-  }, [range, rules, base]);
+    return calculateStay(range.from, range.to, rules, base, guests);
+  }, [range, rules, base, guests]);
 
   const serverError = state && !state.ok ? state : null;
   const revision = applicableRevision(serverError?.revisedQuote, { checkIn, checkOut, guests });

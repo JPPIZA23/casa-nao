@@ -10,6 +10,7 @@ import {
   index,
   uniqueIndex,
   jsonb,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 import type { PreparedEmail, ReservationEmailData } from "@/lib/email";
 
@@ -96,6 +97,33 @@ export const pricingRules = pgTable("pricing_rules", {
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * Nightly price by group size. Tiers must cover 1..PROPERTY_MAX_GUESTS
+ * contiguously (validated when admin saves them).
+ */
+export const priceTiers = pgTable("price_tiers", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  minGuests: integer("min_guests").notNull(),
+  maxGuests: integer("max_guests").notNull(),
+  nightlyCents: integer("nightly_cents").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Per-tier nightly price for fixed-price ("manual") seasonal rules. */
+export const pricingRuleTierPrices = pgTable(
+  "pricing_rule_tier_prices",
+  {
+    ruleId: uuid("rule_id")
+      .notNull()
+      .references(() => pricingRules.id, { onDelete: "cascade" }),
+    tierId: uuid("tier_id")
+      .notNull()
+      .references(() => priceTiers.id, { onDelete: "cascade" }),
+    nightlyCents: integer("nightly_cents").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.ruleId, t.tierId] })],
+);
 
 export const basePricing = pgTable("base_pricing", {
   id: uuid("id").defaultRandom().primaryKey(),

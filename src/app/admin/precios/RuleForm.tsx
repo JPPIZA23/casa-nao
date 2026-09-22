@@ -8,6 +8,7 @@ import type {
   PricingRuleConflict,
   PricingRuleFormState,
 } from "@/features/pricing-rules/actions";
+import type { PriceTier } from "@/features/reservations/pricing";
 
 type Mode = "manual" | "discount";
 
@@ -22,6 +23,7 @@ type RuleDefaults = {
   active?: boolean;
   kind?: Mode;
   discountPct?: number | null;
+  tierPrices?: Record<string, number> | null;
 };
 
 type Props = {
@@ -30,30 +32,39 @@ type Props = {
     fd: FormData,
   ) => Promise<PricingRuleFormState>;
   rule?: RuleDefaults;
-  baseNightlyCents: number;
+  tiers: PriceTier[];
   submitLabel: string;
 };
 
 const inputCls =
   "w-full h-10 rounded-md border border-line bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-teal";
 
-export function RuleForm({ action, rule, baseNightlyCents, submitLabel }: Props) {
+export function RuleForm({ action, rule, tiers, submitLabel }: Props) {
   const initialMode: Mode = rule?.kind ?? "manual";
   const [mode, setMode] = useState<Mode>(initialMode);
   const [discountPct, setDiscountPct] = useState<string>(
     rule?.discountPct != null ? String(rule.discountPct) : "10",
   );
-  const [nightlyDollars, setNightlyDollars] = useState<string>(
-    rule?.nightlyCents != null ? String(rule.nightlyCents / 100) : "",
+  const [tierDollars, setTierDollars] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      tiers.map((t) => {
+        const cents = rule?.tierPrices?.[t.id] ?? (rule?.kind === "manual" ? rule.nightlyCents : undefined);
+        return [t.id, cents != null ? String(cents / 100) : ""];
+      }),
+    ),
   );
   const [state, formAction, pending] = useActionState<PricingRuleFormState, FormData>(
     action,
     null,
   );
 
-  const previewCents = useMemo(
-    () => computeCents({ mode, discountPct, nightlyDollars, baseNightlyCents }),
-    [mode, discountPct, nightlyDollars, baseNightlyCents],
+  const preview = useMemo(
+    () =>
+      tiers.map((t) => ({
+        tier: t,
+        cents: computeCents({ mode, discountPct, dollars: tierDollars[t.id] ?? "", tierCents: t.nightlyCents }),
+      })),
+    [mode, discountPct, tierDollars, tiers],
   );
 
   const fe = state && !state.ok ? state.fieldErrors ?? {} : {};
@@ -68,12 +79,7 @@ export function RuleForm({ action, rule, baseNightlyCents, submitLabel }: Props)
     >
       {rule?.id ? <input type="hidden" name="id" value={rule.id} /> : null}
 
-      <PreviewCard
-        mode={mode}
-        previewCents={previewCents}
-        baseCents={baseNightlyCents}
-        discountPct={Number(discountPct)}
-      />
+      <PreviewCard mode={mode} preview={preview} discountPct={Number(discountPct)} />
 
       <div className="space-y-4">
         <h3 className="tracking-label text-[11px] text-ink/60">Datos de la temporada</h3>
@@ -125,40 +131,45 @@ export function RuleForm({ action, rule, baseNightlyCents, submitLabel }: Props)
             selected={mode === "manual"}
             onSelect={() => setMode("manual")}
             title="Precio fijo"
-            subtitle="Tú defines el monto por noche"
+            subtitle="Tú defines el monto por noche para cada grupo"
             name="mode"
             value="manual"
           />
           <ModeCard
             selected={mode === "discount"}
             onSelect={() => setMode("discount")}
-            title="Descuento sobre tarifa base"
-            subtitle={
-              baseNightlyCents > 0
-                ? `Aplica un % sobre ${formatUSDPrecise(baseNightlyCents)}`
-                : "Configura primero la tarifa base"
-            }
+            title="Descuento sobre tarifa por grupo"
+            subtitle="Aplica un % sobre la tarifa de cada grupo"
             name="mode"
             value="discount"
-            disabled={baseNightlyCents <= 0}
           />
         </div>
 
         <div className="max-w-sm">
           {mode === "manual" ? (
-            <Field label="Precio por noche (USD)" error={fe.nightlyDollars}>
-              <input
-                name="nightlyDollars"
-                type="number"
-                step="0.01"
-                min="1"
-                value={nightlyDollars}
-                onChange={(e) => setNightlyDollars(e.target.value)}
-                required
-                placeholder="Ej. 250"
-                className={inputCls}
-              />
-            </Field>
+            <div className="grid gap-3">
+              {tiers.map((t) => (
+                <Field
+                  key={t.id}
+                  label={`${t.minGuests}–${t.maxGuests} huéspedes (USD / noche)`}
+                  error={fe[`tierPrice.${t.id}`]}
+                >
+                  <input
+                    name={`tierPrice.${t.id}`}
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    value={tierDollars[t.id] ?? ""}
+                    onChange={(e) =>
+                      setTierDollars((prev) => ({ ...prev, [t.id]: e.target.value }))
+                    }
+                    required
+                    placeholder={String(t.nightlyCents / 100)}
+                    className={inputCls}
+                  />
+                </Field>
+              ))}
+            </div>
           ) : (
             <Field label="Porcentaje de descuento" error={fe.discountPct}>
               <div className="relative">
@@ -234,57 +245,38 @@ export function RuleForm({ action, rule, baseNightlyCents, submitLabel }: Props)
 
 function PreviewCard({
   mode,
-  previewCents,
-  baseCents,
+  preview,
   discountPct,
 }: {
   mode: Mode;
-  previewCents: number | null;
-  baseCents: number;
+  preview: { tier: PriceTier; cents: number | null }[];
   discountPct: number;
 }) {
-  const savings =
-    previewCents != null && baseCents > previewCents
-      ? baseCents - previewCents
-      : 0;
-  const isDiscountMode = mode === "discount";
   const validPct = Number.isFinite(discountPct) && discountPct > 0 && discountPct < 100;
-
   return (
-    <div className="rounded-lg bg-gradient-to-br from-sand/60 to-sand/20 border border-line p-5 flex items-start justify-between gap-4 flex-wrap">
-      <div className="space-y-1">
-        <p className="tracking-label text-[11px] text-ink/60">
-          {isDiscountMode ? "Descuento sobre tarifa base" : "Precio fijo por noche"}
-        </p>
-        {isDiscountMode ? (
-          <div className="flex items-baseline gap-3 flex-wrap">
-            <span className="text-ink/50 line-through text-lg">
-              {baseCents > 0 ? formatUSDPrecise(baseCents) : "—"}
+    <div className="rounded-lg bg-gradient-to-br from-sand/60 to-sand/20 border border-line p-5 space-y-3">
+      <p className="tracking-label text-[11px] text-ink/60">
+        {mode === "discount"
+          ? `Descuento${validPct ? ` –${Math.round(discountPct)}%` : ""} sobre la tarifa de cada grupo`
+          : "Precio fijo por noche"}
+      </p>
+      <ul className="space-y-1.5 text-sm">
+        {preview.map(({ tier, cents }) => (
+          <li key={tier.id} className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-ink/70">
+              {tier.minGuests}–{tier.maxGuests} huéspedes
             </span>
-            <span className="font-display text-4xl text-ink">
-              {previewCents != null ? formatUSDPrecise(previewCents) : "—"}
-            </span>
-            {validPct ? (
-              <span className="rounded-full bg-emerald-600/10 text-emerald-700 px-2 py-0.5 text-xs font-medium">
-                –{Math.round(discountPct)}%
+            <span className="flex items-baseline gap-2">
+              {cents != null && cents !== tier.nightlyCents ? (
+                <s className="text-ink/40 text-xs">{formatUSDPrecise(tier.nightlyCents)}</s>
+              ) : null}
+              <span className="font-display text-xl">
+                {cents != null ? formatUSDPrecise(cents) : "—"}
               </span>
-            ) : null}
-          </div>
-        ) : (
-          <p className="font-display text-4xl text-ink">
-            {previewCents != null ? formatUSDPrecise(previewCents) : "—"}
-          </p>
-        )}
-        <p className="text-xs text-ink/60">
-          por noche
-          {savings > 0 && !isDiscountMode
-            ? ` · ahorro de ${formatUSDPrecise(savings)} vs tarifa base`
-            : null}
-          {savings > 0 && isDiscountMode
-            ? ` · ahorras ${formatUSDPrecise(savings)} por noche`
-            : null}
-        </p>
-      </div>
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -401,21 +393,20 @@ function Field({
 function computeCents({
   mode,
   discountPct,
-  nightlyDollars,
-  baseNightlyCents,
+  dollars,
+  tierCents,
 }: {
   mode: Mode;
   discountPct: string;
-  nightlyDollars: string;
-  baseNightlyCents: number;
+  dollars: string;
+  tierCents: number;
 }): number | null {
   if (mode === "discount") {
     const pct = Number(discountPct);
-    if (!Number.isFinite(pct) || pct <= 0 || pct >= 100 || !baseNightlyCents) return null;
-    const cents = baseNightlyCents * (1 - pct / 100);
-    return Math.round(cents);
+    if (!Number.isFinite(pct) || pct <= 0 || pct >= 100) return null;
+    return Math.round(tierCents * (1 - Math.round(pct) / 100));
   }
-  const usd = Number(nightlyDollars);
-  if (!Number.isFinite(usd) || usd <= 0) return null;
+  const usd = Number(dollars);
+  if (!dollars || !Number.isFinite(usd) || usd <= 0) return null;
   return Math.round(usd * 100);
 }

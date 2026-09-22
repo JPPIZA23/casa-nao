@@ -3,6 +3,7 @@ import { getPublicSettings } from "@/features/settings/public-settings";
 import { getBasePricing, getUpcomingPricingRules } from "@/features/reservations/queries";
 import { AMENITIES, NUMBER_OF_ROOMS } from "@/content/property";
 import { formatUSDWhole } from "@/lib/money";
+import { nightlyPrice } from "@/features/reservations/pricing";
 
 export async function LodgingJsonLd() {
   const [settings, pricing] = await Promise.all([
@@ -15,7 +16,10 @@ export async function LodgingJsonLd() {
   let priceRange: string | undefined;
   if (pricing) {
     const [base, rules] = pricing;
-    const prices = [base.nightlyCents, ...rules.map((r) => r.nightlyCents)];
+    const prices = base.tiers.flatMap((t) => [
+      t.nightlyCents,
+      ...rules.map((r) => nightlyPrice(r, t)),
+    ]);
     const min = Math.min(...prices);
     const max = Math.max(...prices);
     priceRange =

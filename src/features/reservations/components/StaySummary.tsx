@@ -24,6 +24,11 @@ export function StaySummary({ stay }: { stay: StayCalc | null }) {
     <aside className="rounded-2xl border border-line bg-white/70 p-6 space-y-4" aria-live="polite">
       <p className="tracking-label text-xs text-ink/60">Resumen</p>
 
+      <p className="text-xs text-ink/70">
+        Tarifa para grupos de {stay.tier.minGuests} a {stay.tier.maxGuests} huéspedes:{" "}
+        {formatUSD(stay.tier.nightlyCents)} por noche.
+      </p>
+
       <ul className="space-y-1.5 text-sm">
         {stay.breakdown.map((n) => {
           const discounted = n.cents < n.baseCents;
@@ -54,7 +59,7 @@ export function StaySummary({ stay }: { stay: StayCalc | null }) {
         <div className="flex justify-between items-baseline gap-3 text-xs text-emerald-700">
           <span>
             Ahorras {stay.effectiveDiscountPct ? `${stay.effectiveDiscountPct}% ` : ""}frente a la
-            tarifa base
+            tarifa de tu grupo
             {discountedNights < stay.nights
               ? ` (${discountedNights} de ${stay.nights} noches con descuento)`
               : ""}

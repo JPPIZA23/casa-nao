@@ -4,13 +4,14 @@ import { getBasePricing, getUpcomingPricingRules } from "@/features/reservations
 import { formatTime12h, getPublicSettings } from "@/features/settings/public-settings";
 import { formatEs } from "@/lib/dates";
 import { formatUSDWhole } from "@/lib/money";
+import { nightlyPrice } from "@/features/reservations/pricing";
 
 export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: "Precios",
   description:
-    "Tarifa por noche de CASA NAO, temporadas vigentes y cotizaciones para grupos pequeños.",
+    "Tarifa por noche de CASA NAO según el tamaño del grupo y temporadas vigentes.",
   alternates: { canonical: "/precios" },
 };
 
@@ -37,14 +38,23 @@ export default async function PreciosPage() {
           </p>
 
           <div className="rounded-2xl border border-line bg-sand/40 p-8 md:p-10">
-            <h2 className="tracking-label text-xs text-ink/60 mb-3">Tarifa estándar</h2>
-            <p className="text-4xl md:text-5xl font-display leading-none">
-              {formatUSDWhole(base.nightlyCents)}{" "}
-              <span className="text-lg md:text-xl text-ink/60 align-baseline">/ noche</span>
-            </p>
+            <h2 className="tracking-label text-xs text-ink/60 mb-5">Tarifa según tu grupo</h2>
+            <ul className="divide-y divide-line">
+              {base.tiers.map((t) => (
+                <li key={t.id} className="py-3 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-ink/80">
+                    {t.minGuests} a {t.maxGuests} personas
+                  </span>
+                  <span className="font-display text-3xl md:text-4xl leading-none">
+                    {formatUSDWhole(t.nightlyCents)}
+                    <span className="text-base text-ink/60 font-sans"> / noche</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
             <p className="mt-4 text-sm text-ink/70">
-              Casa completa · hasta {base.maxGuests} huéspedes · mínimo {base.minNights} noches ·
-              check-in {formatTime12h(settings.checkin_time)} · check-out{" "}
+              Casa completa · mínimo {base.minNights} noches · check-in{" "}
+              {formatTime12h(settings.checkin_time)} · check-out{" "}
               {formatTime12h(settings.checkout_time)}.
             </p>
           </div>
@@ -62,15 +72,21 @@ export default async function PreciosPage() {
                         {r.minNights ? ` · mínimo ${r.minNights} noches` : ""}
                       </span>
                     </span>
-                    <span className="font-display text-2xl">
-                      {formatUSDWhole(r.nightlyCents)}
-                      <span className="text-sm text-ink/60 font-sans"> / noche</span>
-                      {r.kind === "discount" && r.discountPct ? (
-                        <span className="ml-2 rounded-full bg-emerald-600/10 text-emerald-700 px-2 py-0.5 text-[11px] font-sans font-medium align-middle">
-                          –{r.discountPct}%
-                        </span>
-                      ) : null}
-                    </span>
+                    {r.kind === "discount" && r.discountPct ? (
+                      <span className="rounded-full bg-emerald-600/10 text-emerald-700 px-2 py-0.5 text-xs font-medium">
+                        –{r.discountPct}% sobre la tarifa de tu grupo
+                      </span>
+                    ) : (
+                      <span className="text-sm text-ink/80 text-right">
+                        {base.tiers
+                          .map(
+                            (t) =>
+                              `${t.minGuests}–${t.maxGuests}: ${formatUSDWhole(nightlyPrice(r, t))}`,
+                          )
+                          .join(" · ")}{" "}
+                        <span className="text-ink/60">/ noche</span>
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -85,18 +101,6 @@ export default async function PreciosPage() {
             espacios y con la libertad de disfrutar la playa, la piscina y el balcón a tu ritmo.
             Precios en dólares estadounidenses (USD).
           </p>
-        </section>
-
-        <section className="mt-16 space-y-4">
-          <h2 className="text-2xl font-display">Grupos pequeños: cotización personalizada</h2>
-          <div className="rounded-2xl border border-line p-6 md:p-8">
-            <p className="text-ink/80 leading-relaxed">
-              Para grupos de menos de 5 personas podemos ofrecer una tarifa distinta a la
-              estándar. No se calcula automáticamente en el formulario: escríbenos por WhatsApp{" "}
-              {settings.whatsapp} o a {settings.contact_email} con tus fechas y te enviaremos una
-              cotización.
-            </p>
-          </div>
         </section>
 
         <section className="mt-16 space-y-4">
