@@ -37,7 +37,7 @@ async function reservation(status: "pending" | "confirmed" = "pending") {
     checkIn, checkOut, nights: 2, guests: 2,
     docType: "DNI", docNumber: "12345678", firstName: "Test", lastName: "Guest",
     email: "guest@example.com", phone: "+51999999999", consent: true,
-    nightlyBreakdown: "[]", totalCents: 140000, status, reference: `NAO-${randomUUID()}`,
+    nightlyBreakdown: "[]", totalCents: 64000, status, reference: `NAO-${randomUUID()}`,
   }).returning();
   return r;
 }
@@ -53,7 +53,7 @@ function form(key = randomUUID()) {
   for (const [name, value] of Object.entries({
     checkIn, checkOut, guests: "2", docType: "DNI",
     docNumber: "12345678", firstName: "Test", lastName: "Guest", email: "guest@example.com",
-    phone: "+51999999999", consent: "on", submissionKey: key, quotedTotalCents: "140000",
+    phone: "+51999999999", consent: "on", submissionKey: key, quotedTotalCents: "64000",
   })) data.set(name, value);
   return data;
 }
@@ -80,9 +80,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Postgres booking and notificati
   });
   afterAll(async () => { vi.unstubAllEnvs(); await testClient.end(); });
 
-  it("installs and validates all 13 checks and the legacy compatibility column", async () => {
+  it("installs and validates all 16 checks and the legacy compatibility column", async () => {
     const checks = await testClient`select convalidated from pg_constraint where contype = 'c' and connamespace = 'public'::regnamespace`;
-    expect(checks).toHaveLength(13);
+    expect(checks).toHaveLength(16);
     expect(checks.every((c) => c.convalidated)).toBe(true);
     const column = await testClient`select column_name from information_schema.columns where table_name = 'reservations' and column_name = 'notified_at'`;
     expect(column).toHaveLength(1);
@@ -109,7 +109,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Postgres booking and notificati
   it("returns a complete revised quote without inserting a request", async () => {
     const data = form(); data.set("quotedTotalCents", "120000");
     const result = await submitReservation(null, data);
-    expect(result?.revisedQuote?.stay.totalCents).toBe(140000);
+    expect(result?.revisedQuote?.stay.totalCents).toBe(64000);
     expect(result?.revisedQuote?.stay.breakdown).toHaveLength(2);
     expect(result?.revisedQuote?.checkIn).toBe(checkIn);
     expect(await testDb.select().from(reservations)).toHaveLength(0);
