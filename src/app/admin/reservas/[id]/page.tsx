@@ -214,7 +214,11 @@ export default async function ReservationDetailPage({
               <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <span>{EMAIL_KIND_LABELS[e.kind as EmailKind] ?? e.kind}</span>
                 <span className="flex items-center gap-3 text-xs text-ink/70">
-                  {e.status === "sent"
+                  {e.suppressedAt
+                    ? "Omitido: la reserva cambió"
+                    : e.reviewRequiredAt
+                      ? "Requiere revisión en Resend"
+                    : e.status === "sent"
                     ? `Aceptado por el proveedor ${e.sentAt ? formatEs(e.sentAt, "d MMM HH:mm") : ""}`
                     : e.status === "failed"
                       ? `Fallido tras ${e.attempts} intentos`
@@ -224,7 +228,7 @@ export default async function ReservationDetailPage({
                       · {e.lastError.slice(0, 60)}
                     </span>
                   ) : null}
-                  {e.status === "failed" || e.status === "pending" ? (
+                  {!e.suppressedAt && !e.reviewRequiredAt && (e.status === "failed" || e.status === "pending") ? (
                     <EmailRetryButton
                       action={async () => {
                         "use server";

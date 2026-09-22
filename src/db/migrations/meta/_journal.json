@@ -36,6 +36,20 @@
       "when": 1790028000160,
       "tag": "0004_permissions_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790030749449,
+      "tag": "0005_notification_safety",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790031047679,
+      "tag": "0006_legacy_schema_and_validation",
+      "breakpoints": true
     }
   ]
 }

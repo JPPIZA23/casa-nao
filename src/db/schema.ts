@@ -9,7 +9,9 @@ import {
   pgEnum,
   index,
   uniqueIndex,
+  jsonb,
 } from "drizzle-orm/pg-core";
+import type { PreparedEmail, ReservationEmailData } from "@/lib/email";
 
 export const reservationStatus = pgEnum("reservation_status", [
   "pending",
@@ -37,6 +39,8 @@ export const reservations = pgTable(
     reference: text("reference"),
     /** Client-generated idempotency key; a retried submit maps to the same row. */
     submissionKey: uuid("submission_key"),
+    /** Legacy column adopted by migration 0006; notifications use email_outbox. */
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
     checkIn: date("check_in").notNull(),
     checkOut: date("check_out").notNull(),
     nights: integer("nights").notNull(),
@@ -142,6 +146,12 @@ export const emailOutbox = pgTable(
     lastError: text("last_error"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    reservationSnapshot: jsonb("reservation_snapshot").$type<ReservationEmailData>(),
+    payload: jsonb("payload").$type<PreparedEmail>(),
+    firstAttemptAt: timestamp("first_attempt_at", { withTimezone: true }),
+    lockToken: uuid("lock_token"),
+    suppressedAt: timestamp("suppressed_at", { withTimezone: true }),
+    reviewRequiredAt: timestamp("review_required_at", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("email_outbox_reservation_kind_unique").on(t.reservationId, t.kind),

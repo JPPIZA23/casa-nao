@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { processOutbox } from "@/features/notifications/outbox";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function authorized(request: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
@@ -17,6 +18,7 @@ export async function GET(request: NextRequest) {
   if (!authorized(request)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  const result = await processOutbox({ limit: 50 });
+  // Each provider request is capped at 15 s; leave room for database work.
+  const result = await processOutbox({ limit: 3 });
   return NextResponse.json(result);
 }

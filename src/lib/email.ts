@@ -1,5 +1,4 @@
 import "server-only";
-import { Resend } from "resend";
 
 import { siteConfig } from "@/config/site";
 import { formatEs } from "./dates";
@@ -12,6 +11,9 @@ export type EmailMessage = {
   html: string;
   replyTo?: string;
 };
+
+/** Persist this complete request before contacting the provider. */
+export type PreparedEmail = EmailMessage & { from: string };
 
 export type ReservationEmailData = {
   id: string;
@@ -35,13 +37,14 @@ export class EmailNotConfiguredError extends Error {
   }
 }
 
-let cachedClient: Resend | null = null;
+export function assertEmailConfigured() {
+  if (!process.env.RESEND_API_KEY?.trim()) throw new EmailNotConfiguredError();
+}
 
-function getClient(): Resend | null {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) return null;
-  if (!cachedClient) cachedClient = new Resend(apiKey);
-  return cachedClient;
+export function prepareEmail(message: EmailMessage): PreparedEmail {
+  const from = process.env.RESEND_FROM?.trim();
+  if (!from) throw new EmailNotConfiguredError();
+  return { ...message, from };
 }
 
 export function staffRecipient(): string | null {
@@ -149,24 +152,27 @@ export function guestReservationConfirmedEmail(r: ReservationEmailData): EmailMe
  * retry within Resend's 24h window cannot deliver twice.
  */
 export async function sendEmail(
-  message: EmailMessage,
+  message: PreparedEmail,
   idempotencyKey: string,
 ): Promise<{ providerId: string | null }> {
-  const client = getClient();
-  const from = process.env.RESEND_FROM?.trim();
-  if (!client || !from) throw new EmailNotConfiguredError();
-
-  const result = await client.emails.send(
-    {
-      from,
-      to: message.to,
-      replyTo: message.replyTo,
-      subject: message.subject,
-      text: message.text,
-      html: message.html,
+  assertEmailConfigured();
+  const { replyTo, ...payload } = message;
+  // A bounded request prevents a provider outage from holding reservation
+  // locks indefinitely. An aborted request is still an uncertain delivery.
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY!.trim()}`,
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
     },
-    { idempotencyKey },
-  );
-  if (result.error) throw new Error(`Resend error: ${result.error.message}`);
-  return { providerId: result.data?.id ?? null };
+    body: JSON.stringify({ ...payload, ...(replyTo ? { reply_to: replyTo } : {}) }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`Resend returned HTTP ${response.status}`);
+  const result: unknown = await response.json();
+  if (!result || typeof result !== "object" || !("id" in result) || typeof result.id !== "string") {
+    throw new Error("Resend returned no delivery identifier");
+  }
+  return { providerId: result.id };
 }

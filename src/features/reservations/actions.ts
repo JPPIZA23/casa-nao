@@ -11,7 +11,7 @@ import { checkReservationRateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/request";
 import { stayNightDates, toIso, fromIso } from "@/lib/dates";
 import { assertAdmin, NotAuthorizedError } from "@/lib/supabase/server";
-import { enqueueEmails, processOutbox, requeueEmail } from "@/features/notifications/outbox";
+import { enqueueEmails, processOutbox, requeueEmail, suppressObsoleteEmails } from "@/features/notifications/outbox";
 import {
   adminNotesSchema,
   fieldErrorsOf,
@@ -22,6 +22,7 @@ import { calculateStay } from "./pricing";
 import { getActivePricingRules, getBasePricing } from "./queries";
 import { generateReference } from "./reference";
 import { GENERIC_ADMIN_ERROR, type AdminActionResult } from "./action-result";
+import type { RevisedQuote } from "./quote";
 
 export type ReservationFormState =
   | {
@@ -29,7 +30,7 @@ export type ReservationFormState =
       error: string;
       fieldErrors?: Record<string, string>;
       /** Set when the authoritative total differs from the quote the guest saw. */
-      revisedTotalCents?: number;
+      revisedQuote?: RevisedQuote;
     }
   | null;
 
@@ -120,7 +121,7 @@ export async function submitReservation(
       ok: false,
       error:
         "La tarifa de estas fechas se actualizó. Revisa el nuevo total y vuelve a enviar para aceptarlo.",
-      revisedTotalCents: stay.totalCents,
+      revisedQuote: { checkIn: input.checkIn, checkOut: input.checkOut, guests: input.guests, stay },
     };
   }
 
@@ -284,6 +285,7 @@ export async function confirmReservation(reservationId: string) {
       }
 
       await recordEvent(tx, reservationId, "pending", "confirmed", actor);
+      await suppressObsoleteEmails(tx, reservationId, "confirmed");
       await enqueueEmails(tx, reservationId, ["guest_reservation_confirmed"]);
     });
   });
@@ -310,6 +312,7 @@ async function transition(
       if (!updated[0]) throw new ActionError(wrongStateMessage);
       await tx.delete(blockedDates).where(eq(blockedDates.reservationId, reservationId));
       await recordEvent(tx, reservationId, from, to, actor);
+      await suppressObsoleteEmails(tx, reservationId, to);
     });
   });
   if (result.ok) revalidateReservation(reservationId, true);
@@ -394,8 +397,8 @@ export async function deleteCancelledReservation(reservationId: string) {
 
 export async function retryEmail(outboxId: string, reservationId: string) {
   const result = await adminAction(async () => {
-    const row = await requeueEmail(outboxId);
-    if (!row) throw new ActionError("Este correo ya fue enviado o está en proceso.");
+    const row = await requeueEmail(outboxId, reservationId);
+    if (!row) throw new ActionError("No se puede reintentar: correo enviado, omitido, en proceso o pendiente de revisión en Resend.");
   });
   if (result.ok) {
     deliverSoon(reservationId);

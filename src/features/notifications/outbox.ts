@@ -1,18 +1,21 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { emailOutbox, reservations } from "@/db/schema";
 import {
+  assertEmailConfigured,
   EmailNotConfiguredError,
   guestRequestReceivedEmail,
   guestReservationConfirmedEmail,
+  prepareEmail,
   sendEmail,
   staffNewRequestEmail,
   staffRecipient,
   type EmailMessage,
   type ReservationEmailData,
 } from "@/lib/email";
+import { canDeliver, retryWindowExpired } from "./policy";
 
 export const EMAIL_KINDS = [
   "staff_new_request",
@@ -29,17 +32,29 @@ export const EMAIL_KIND_LABELS: Record<EmailKind, string> = {
 
 const MAX_ATTEMPTS = 8;
 const STALE_LOCK_MINUTES = 10;
-const NOT_CONFIGURED_RETRY_MINUTES = 15;
-
+const REVIEW_MESSAGE = "Entrega incierta: revisar en Resend antes de enviar otro correo.";
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Event = typeof emailOutbox.$inferSelect;
+type Claim = { id: string; reservation_id: string | null; lock_token: string };
+type Outcome = "sent" | "retrying" | "failed" | "suppressed" | "skipped";
 
-/** Queue an email in the caller's transaction. One event per reservation/kind. */
+/** Capture only notification fields, never document numbers or private notes. */
+function snapshot(r: typeof reservations.$inferSelect): ReservationEmailData {
+  return {
+    id: r.id, reference: r.reference, checkIn: r.checkIn, checkOut: r.checkOut,
+    nights: r.nights, guests: r.guests, firstName: r.firstName, lastName: r.lastName,
+    email: r.email, phone: r.phone, message: r.message, totalCents: r.totalCents,
+  };
+}
+
+/** Queue an immutable event snapshot in the state-change transaction. */
 export async function enqueueEmails(tx: Tx, reservationId: string, kinds: EmailKind[]) {
   if (!kinds.length) return;
-  await tx
-    .insert(emailOutbox)
-    .values(kinds.map((kind) => ({ reservationId, kind })))
-    .onConflictDoNothing();
+  const [r] = await tx.select().from(reservations).where(eq(reservations.id, reservationId));
+  if (!r) throw new Error("Cannot queue an email without a reservation");
+  await tx.insert(emailOutbox).values(kinds.map((kind) => ({
+    reservationId, kind, reservationSnapshot: snapshot(r),
+  }))).onConflictDoNothing();
 }
 
 function buildMessage(kind: string, r: ReservationEmailData): EmailMessage {
@@ -49,12 +64,9 @@ function buildMessage(kind: string, r: ReservationEmailData): EmailMessage {
       if (!to) throw new EmailNotConfiguredError();
       return staffNewRequestEmail(r, to);
     }
-    case "guest_request_received":
-      return guestRequestReceivedEmail(r);
-    case "guest_reservation_confirmed":
-      return guestReservationConfirmedEmail(r);
-    default:
-      throw new Error(`Unknown email kind: ${kind}`);
+    case "guest_request_received": return guestRequestReceivedEmail(r);
+    case "guest_reservation_confirmed": return guestReservationConfirmedEmail(r);
+    default: throw new Error(`Unknown email kind: ${kind}`);
   }
 }
 
@@ -63,129 +75,160 @@ function redact(err: unknown): string {
   return msg.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "<email>").slice(0, 500);
 }
 
-type Claimed = { id: string; reservation_id: string | null; kind: string; attempts: number };
+/** Called after locking/updating the reservation, using the same lock order as delivery. */
+export async function suppressObsoleteEmails(tx: Tx, reservationId: string, status: string) {
+  const obsolete = EMAIL_KINDS.filter((kind) => !canDeliver(kind, status));
+  if (!obsolete.length) return;
+  await tx.update(emailOutbox).set({
+    status: "failed", suppressedAt: new Date(), lockedAt: null, lockToken: null,
+    lastError: "Correo omitido: el estado de la reserva cambió.",
+  }).where(and(
+    eq(emailOutbox.reservationId, reservationId),
+    sql`${emailOutbox.kind} in (${sql.join(obsolete.map((kind) => sql`${kind}`), sql`, `)})`,
+    sql`${emailOutbox.status} <> 'sent'`,
+    isNull(emailOutbox.suppressedAt),
+  ));
+}
+
+/** Lock reservation first, then event, matching admin transitions/deletion. */
+async function lockEvent(tx: Tx, claim: Claim) {
+  const [r] = claim.reservation_id
+    ? await tx.select().from(reservations).where(eq(reservations.id, claim.reservation_id)).for("update")
+    : [];
+  const [event] = await tx.select().from(emailOutbox).where(eq(emailOutbox.id, claim.id)).for("update");
+  if (!event || event.status !== "sending" || event.lockToken !== claim.lock_token) return null;
+  return { r, event };
+}
+
+async function stopIfObsolete(tx: Tx, event: Event, status: string | undefined): Promise<Outcome | null> {
+  if (event.suppressedAt || !status || !canDeliver(event.kind, status)) {
+    await tx.update(emailOutbox).set({
+      status: "failed", suppressedAt: new Date(), lockedAt: null, lockToken: null,
+      lastError: "Correo omitido: la reserva ya no está en el estado correspondiente.",
+    }).where(eq(emailOutbox.id, event.id));
+    return "suppressed";
+  }
+  if (event.reviewRequiredAt || retryWindowExpired(event.firstAttemptAt)) {
+    await tx.update(emailOutbox).set({
+      status: "failed", reviewRequiredAt: event.reviewRequiredAt ?? new Date(),
+      lockedAt: null, lockToken: null, lastError: REVIEW_MESSAGE,
+    }).where(eq(emailOutbox.id, event.id));
+    return "failed";
+  }
+  return null;
+}
 
 /**
- * Claims due events with `FOR UPDATE SKIP LOCKED` so concurrent workers never
- * send the same event, then delivers them. Rows stuck in `sending` (worker
- * crashed) are reclaimed after a timeout and resent with the same Resend
- * idempotency key.
+ * Claim one event at a time so a slow batch cannot age unprocessed leases.
+ * Tokens fence late workers; reservation locks serialize sends and state changes.
  */
 export async function processOutbox(opts: { reservationId?: string; limit?: number } = {}) {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 100);
-  const scope = opts.reservationId
-    ? sql`and reservation_id = ${opts.reservationId}`
-    : sql``;
-  const claimed = await db.execute<Claimed>(sql`
-    update email_outbox
-       set status = 'sending', locked_at = now(), attempts = attempts + 1
-     where id in (
-       select id from email_outbox
-        where (
-                (status = 'pending' and next_attempt_at <= now())
-             or (status = 'sending' and locked_at < now() - ${`${STALE_LOCK_MINUTES} minutes`}::interval)
-              )
-          ${scope}
-        order by next_attempt_at
-        limit ${limit}
-        for update skip locked
-     )
-    returning id, reservation_id, kind, attempts
-  `);
-
-  const results = { sent: 0, retrying: 0, failed: 0 };
-  for (const event of claimed) {
-    const outcome = await deliver(event);
-    results[outcome]++;
+  const scope = opts.reservationId ? sql`and reservation_id = ${opts.reservationId}` : sql``;
+  const results = { claimed: 0, sent: 0, retrying: 0, failed: 0, suppressed: 0, skipped: 0 };
+  for (let i = 0; i < limit; i++) {
+    const [claim] = await db.execute<Claim>(sql`
+      update email_outbox set status = 'sending', locked_at = now(),
+        lock_token = gen_random_uuid(), attempts = attempts + 1
+      where id in (
+        select id from email_outbox
+        where suppressed_at is null and review_required_at is null and (
+          (status = 'pending' and next_attempt_at <= now()) or
+          (status = 'sending' and locked_at < now() - ${`${STALE_LOCK_MINUTES} minutes`}::interval)
+        ) ${scope}
+        order by next_attempt_at, id limit 1 for update skip locked
+      ) returning id, reservation_id, lock_token
+    `);
+    if (!claim) break;
+    results.claimed++;
+    results[await deliver(claim)]++;
   }
-  return { claimed: claimed.length, ...results };
+  return results;
 }
 
-async function deliver(event: Claimed): Promise<"sent" | "retrying" | "failed"> {
+async function deliver(claim: Claim): Promise<Outcome> {
   try {
-    const [r] = event.reservation_id
-      ? await db
-          .select()
-          .from(reservations)
-          .where(eq(reservations.id, event.reservation_id))
-          .limit(1)
-      : [];
-    if (!r) {
-      await markFailed(event.id, "Reservation no longer exists");
-      return "failed";
-    }
-    const message = buildMessage(event.kind, r);
-    const { providerId } = await sendEmail(message, `outbox/${event.id}`);
-    await db
-      .update(emailOutbox)
-      .set({ status: "sent", sentAt: new Date(), providerId, lastError: null, lockedAt: null })
-      .where(eq(emailOutbox.id, event.id));
-    return "sent";
+    // Commit the exact provider payload and retry deadline BEFORE any HTTP call.
+    // This survives a crash after the provider accepts but before we mark sent.
+    const stopped = await db.transaction(async (tx): Promise<Outcome | null> => {
+      const locked = await lockEvent(tx, claim);
+      if (!locked) return "skipped";
+      const { r, event } = locked;
+      const stop = await stopIfObsolete(tx, event, r?.status);
+      if (stop) return stop;
+      assertEmailConfigured();
+      const payload = event.payload ?? prepareEmail(buildMessage(event.kind, event.reservationSnapshot ?? snapshot(r!)));
+      await tx.update(emailOutbox).set({
+        payload, firstAttemptAt: event.firstAttemptAt ?? new Date(),
+      }).where(eq(emailOutbox.id, event.id));
+      return null;
+    });
+    if (stopped) return stopped;
+
+    return await db.transaction(async (tx): Promise<Outcome> => {
+      const locked = await lockEvent(tx, claim);
+      if (!locked) return "skipped";
+      const { r, event } = locked;
+      const stop = await stopIfObsolete(tx, event, r?.status);
+      if (stop) return stop;
+      if (!event.payload) throw new Error("Missing persisted email payload");
+      // Cancellation waits until this bounded provider call finishes. A message
+      // already accepted by the provider cannot be recalled by the application.
+      const { providerId } = await sendEmail(event.payload, `outbox/${event.id}`);
+      await tx.update(emailOutbox).set({
+        status: "sent", sentAt: new Date(), providerId, lastError: null,
+        lockedAt: null, lockToken: null,
+      }).where(eq(emailOutbox.id, event.id));
+      return "sent";
+    });
   } catch (err) {
-    if (err instanceof EmailNotConfiguredError) {
-      // Configuration problems do not consume the retry budget.
-      await db
-        .update(emailOutbox)
-        .set({
-          status: "pending",
-          attempts: sql`greatest(${emailOutbox.attempts} - 1, 0)`,
-          nextAttemptAt: sql`now() + ${`${NOT_CONFIGURED_RETRY_MINUTES} minutes`}::interval`,
-          lastError: err.message,
-          lockedAt: null,
-        })
-        .where(eq(emailOutbox.id, event.id));
-      return "retrying";
-    }
-    console.error("[outbox] delivery failed", event.id, event.kind, redact(err));
-    if (event.attempts >= MAX_ATTEMPTS) {
-      await markFailed(event.id, redact(err));
-      return "failed";
-    }
-    const backoffMinutes = Math.min(2 ** event.attempts, 360);
-    await db
-      .update(emailOutbox)
-      .set({
-        status: "pending",
-        nextAttemptAt: sql`now() + ${`${backoffMinutes} minutes`}::interval`,
-        lastError: redact(err),
-        lockedAt: null,
-      })
-      .where(eq(emailOutbox.id, event.id));
-    return "retrying";
+    const configuration = err instanceof EmailNotConfiguredError;
+    if (!configuration) console.error("[outbox] delivery failed", claim.id, redact(err));
+    // Only the current lease owner may change retry state.
+    return db.transaction(async (tx): Promise<Outcome> => {
+      const locked = await lockEvent(tx, claim);
+      if (!locked) return "skipped";
+      const { r, event } = locked;
+      const stop = await stopIfObsolete(tx, event, r?.status);
+      if (stop) return stop;
+      const failed = !configuration && event.attempts >= MAX_ATTEMPTS;
+      const delay = configuration ? 15 : Math.min(2 ** event.attempts, 360);
+      await tx.update(emailOutbox).set({
+        status: failed ? "failed" : "pending",
+        attempts: configuration ? Math.max(0, event.attempts - 1) : event.attempts,
+        nextAttemptAt: sql`now() + ${`${delay} minutes`}::interval`, lastError: redact(err),
+        lockedAt: null, lockToken: null,
+      }).where(eq(emailOutbox.id, event.id));
+      return failed ? "failed" : "retrying";
+    });
   }
 }
 
-async function markFailed(id: string, error: string) {
-  await db
-    .update(emailOutbox)
-    .set({ status: "failed", lastError: error, lockedAt: null })
-    .where(eq(emailOutbox.id, id));
-}
-
-/** Admin: put a failed/pending event back at the front of the queue. */
-export async function requeueEmail(id: string) {
-  const [row] = await db
-    .update(emailOutbox)
-    .set({ status: "pending", attempts: 0, nextAttemptAt: new Date(), lockedAt: null })
-    .where(and(eq(emailOutbox.id, id), sql`${emailOutbox.status} in ('failed', 'pending')`))
-    .returning({ reservationId: emailOutbox.reservationId });
-  return row ?? null;
+/** Manual retries never reset the original deduplication deadline or payload. */
+export async function requeueEmail(id: string, reservationId: string) {
+  return db.transaction(async (tx) => {
+    const [r] = await tx.select().from(reservations).where(eq(reservations.id, reservationId)).for("update");
+    const [event] = await tx.select().from(emailOutbox).where(and(
+      eq(emailOutbox.id, id), eq(emailOutbox.reservationId, reservationId),
+    )).for("update");
+    if (!event || !["failed", "pending"].includes(event.status)) return null;
+    if (await stopIfObsolete(tx, event, r?.status)) return null;
+    await tx.update(emailOutbox).set({
+      status: "pending", attempts: 0, nextAttemptAt: sql`now()`, lockedAt: null, lockToken: null,
+    }).where(eq(emailOutbox.id, id));
+    return { reservationId };
+  });
 }
 
 export async function listEmailsForReservation(reservationId: string) {
-  return db
-    .select()
-    .from(emailOutbox)
-    .where(eq(emailOutbox.reservationId, reservationId))
+  return db.select().from(emailOutbox).where(eq(emailOutbox.reservationId, reservationId))
     .orderBy(desc(emailOutbox.createdAt));
 }
 
 export async function getOutboxHealth() {
-  const [row] = await db
-    .select({
-      failed: sql<number>`count(*) filter (where ${emailOutbox.status} = 'failed')::int`,
-      overdue: sql<number>`count(*) filter (where ${emailOutbox.status} in ('pending', 'sending') and ${emailOutbox.createdAt} < now() - interval '30 minutes')::int`,
-    })
-    .from(emailOutbox);
+  const [row] = await db.select({
+    failed: sql<number>`count(*) filter (where ${emailOutbox.status} = 'failed' and ${emailOutbox.suppressedAt} is null)::int`,
+    overdue: sql<number>`count(*) filter (where ${emailOutbox.status} in ('pending', 'sending') and ${emailOutbox.createdAt} < now() - interval '30 minutes')::int`,
+  }).from(emailOutbox);
   return { failed: row?.failed ?? 0, overdue: row?.overdue ?? 0 };
 }

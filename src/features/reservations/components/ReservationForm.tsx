@@ -10,6 +10,7 @@ import { PhoneInput } from "./PhoneInput";
 import { submitReservation, type ReservationFormState } from "../actions";
 import { calculateStay, type BasePricingInput, type PricingRuleInput } from "../pricing";
 import { cn } from "@/lib/utils";
+import { applicableRevision } from "../quote";
 
 type Props = {
   blockedIso: string[];
@@ -99,20 +100,22 @@ export function ReservationForm({ blockedIso, rules, base, monthlyDiscounts, tod
   const checkIn = range?.from ? toIso(range.from) : "";
   const checkOut = range?.to ? toIso(range.to) : "";
 
-  const stay = useMemo(() => {
+  const estimatedStay = useMemo(() => {
     if (!range?.from || !range?.to) return null;
     return calculateStay(range.from, range.to, rules, base);
   }, [range, rules, base]);
 
+  const serverError = state && !state.ok ? state : null;
+  const revision = applicableRevision(serverError?.revisedQuote, { checkIn, checkOut, guests });
+  const err = serverError?.revisedQuote && !revision ? null : serverError;
+  const stay = revision?.stay ?? estimatedStay;
   const tooShort = Boolean(stay && stay.nights < stay.minNightsRequired);
   const missingDates = !range?.from || !range?.to;
-  const disabled = pending || missingDates || tooShort;
-
-  const err = state && !state.ok ? state : null;
+  const disabled = pending || missingDates || tooShort || !submissionKey;
   const fe = err?.fieldErrors ?? {};
-  const revised = err?.revisedTotalCents;
+  const revised = revision?.stay.totalCents;
   // After a price change, resubmitting with the revised total means acceptance.
-  const quotedTotal = revised ?? stay?.totalCents;
+  const quotedTotal = stay?.totalCents;
 
   useEffect(() => {
     if (err) summaryRef.current?.focus();
