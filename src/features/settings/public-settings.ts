@@ -63,12 +63,4 @@ export const getPublicSettings = unstable_cache(
   { revalidate: 120, tags: ["settings"] },
 );
 
-/** "14:00" → "2:00 pm" for guest-facing copy. */
-export function formatTime12h(hhmm: string): string {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
-  if (!m) return hhmm;
-  const h = Number(m[1]);
-  const suffix = h >= 12 ? "pm" : "am";
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${m[2]} ${suffix}`;
-}
+export { formatTime12h } from "@/lib/dates";

@@ -14,8 +14,11 @@ import {
   staffRecipient,
   type EmailMessage,
   type ReservationEmailData,
+  type EmailContext,
+  DEFAULT_EMAIL_CONTEXT,
 } from "@/lib/email";
 import { canDeliver, retryWindowExpired } from "./policy";
+import { getPublicSettings } from "@/features/settings/public-settings";
 
 export const EMAIL_KINDS = [
   "staff_new_request",
@@ -57,15 +60,32 @@ export async function enqueueEmails(tx: Tx, reservationId: string, kinds: EmailK
   }))).onConflictDoNothing();
 }
 
-function buildMessage(kind: string, r: ReservationEmailData): EmailMessage {
+async function emailContext(): Promise<EmailContext> {
+  let s;
+  try {
+    s = await getPublicSettings();
+  } catch {
+    return DEFAULT_EMAIL_CONTEXT;
+  }
+  return {
+    whatsapp: s.whatsapp,
+    contactEmail: s.contact_email,
+    attentionHours: s.attention_hours,
+    checkinTime: s.checkin_time,
+    checkoutTime: s.checkout_time,
+    addressLine: s.address_line,
+  };
+}
+
+function buildMessage(kind: string, r: ReservationEmailData, ctx: EmailContext): EmailMessage {
   switch (kind as EmailKind) {
     case "staff_new_request": {
       const to = staffRecipient();
       if (!to) throw new EmailNotConfiguredError();
-      return staffNewRequestEmail(r, to);
+      return staffNewRequestEmail(r, to, ctx);
     }
-    case "guest_request_received": return guestRequestReceivedEmail(r);
-    case "guest_reservation_confirmed": return guestReservationConfirmedEmail(r);
+    case "guest_request_received": return guestRequestReceivedEmail(r, ctx);
+    case "guest_reservation_confirmed": return guestReservationConfirmedEmail(r, ctx);
     default: throw new Error(`Unknown email kind: ${kind}`);
   }
 }
@@ -148,6 +168,8 @@ export async function processOutbox(opts: { reservationId?: string; limit?: numb
 
 async function deliver(claim: Claim): Promise<Outcome> {
   try {
+    // Public contact details are read before locking, outside the transaction.
+    const ctx = await emailContext();
     // Commit the exact provider payload and retry deadline BEFORE any HTTP call.
     // This survives a crash after the provider accepts but before we mark sent.
     const stopped = await db.transaction(async (tx): Promise<Outcome | null> => {
@@ -157,7 +179,7 @@ async function deliver(claim: Claim): Promise<Outcome> {
       const stop = await stopIfObsolete(tx, event, r?.status);
       if (stop) return stop;
       assertEmailConfigured();
-      const payload = event.payload ?? prepareEmail(buildMessage(event.kind, event.reservationSnapshot ?? snapshot(r!)));
+      const payload = event.payload ?? prepareEmail(buildMessage(event.kind, event.reservationSnapshot ?? snapshot(r!), ctx));
       await tx.update(emailOutbox).set({
         payload, firstAttemptAt: event.firstAttemptAt ?? new Date(),
       }).where(eq(emailOutbox.id, event.id));
