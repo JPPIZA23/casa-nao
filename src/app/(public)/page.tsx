@@ -1,5 +1,6 @@
 import Image from "next/image";
 import type { Metadata } from "next";
+import { Logo } from "@/components/logos";
 import { HeroMedia } from "@/components/media/HeroMedia";
 import { posterUrl } from "@/components/media/poster";
 import { NightCarousel } from "@/components/media/NightCarousel";
@@ -60,8 +61,9 @@ export default async function LandingPage() {
         <HeroMedia />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ink/30 via-ink/10 to-ink/70" />
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 text-bg">
+          <Logo className="h-[112px] w-[112px] text-bg" />
           <h1 className="sr-only">CASA NAO, casa frente al mar en El Ñuro, Piura</h1>
-          <p className="max-w-3xl text-2xl md:text-4xl font-extralight uppercase tracking-[0.2em] leading-snug">
+          <p className="mt-8 max-w-3xl text-2xl md:text-4xl font-extralight uppercase tracking-[0.2em] leading-snug">
             Donde el lujo se encuentra con la calma
           </p>
           <a
