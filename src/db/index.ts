@@ -16,6 +16,10 @@ const createClient = () =>
   postgres(connectionString, {
     prepare: false,
     max: Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 3,
+    // Fail fast instead of hanging static generation when the database is
+    // unreachable, and release idle pooler slots.
+    connect_timeout: 10,
+    idle_timeout: 20,
   });
 
 declare global {
