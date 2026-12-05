@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { formatPhone } from "@/lib/phone";
+import Link from "next/link";
 import { formatTime12h, getPublicSettings } from "@/features/settings/public-settings";
 
 export const revalidate = 300;
@@ -61,19 +61,18 @@ export default async function PoliticasPage() {
         <section id="privacidad" className="scroll-mt-24 mt-16 space-y-4">
           <h2 className="text-2xl font-display">Privacidad</h2>
           <p className="text-ink/80 leading-relaxed">
-            Tus datos personales (incluyendo DNI / CE / pasaporte, teléfono y correo) se
-            recopilan únicamente con el fin de gestionar tu reserva, cumpliendo con la Ley de
-            Protección de Datos Personales N° 29733 del Perú. Para operar la web usamos
-            proveedores que procesan estos datos por encargo nuestro: alojamiento web y base de
-            datos, y un servicio de envío de correos para las notificaciones de tu solicitud. No
-            vendemos ni compartimos tu información con otros terceros salvo por obligación legal.
+            Usamos tus datos (incluido tu documento cuando reservas) solo para responderte y
+            gestionar tu reserva, según la Ley de Protección de Datos Personales N° 29733 del
+            Perú. En nuestro WhatsApp puede responderte un asistente automático o una persona.
+            No vendemos tu información.
           </p>
           <p className="text-ink/80 leading-relaxed">
-            Para consultas o para solicitar la eliminación de tus datos, escríbenos a{" "}
-            <a href={`mailto:${settings.contact_email}`} className="underline">
-              {settings.contact_email}
-            </a>{" "}
-            o por WhatsApp {formatPhone(settings.whatsapp)}.
+            Qué datos usamos, qué empresas nos ayudan, cuánto tiempo los guardamos y cómo pedir
+            que los borremos:{" "}
+            <Link href="/privacidad" className="underline underline-offset-4">
+              Política de privacidad
+            </Link>
+            .
           </p>
         </section>
       </div>

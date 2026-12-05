@@ -95,6 +95,9 @@ export function PublicFooter({
               <Link href="/politicas">Políticas</Link>
             </li>
             <li>
+              <Link href="/privacidad">Privacidad</Link>
+            </li>
+            <li>
               <Link href="/auth/login" className="text-bg/60 text-xs">
                 Acceso administrador
               </Link>
